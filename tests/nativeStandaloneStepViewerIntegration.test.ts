@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const read = (path: string) =>
-  readFileSync(new URL(path, import.meta.url), "utf8");
+  readFileSync(new URL(path, import.meta.url), "utf8").replaceAll("\r\n", "\n");
 
 describe("Standalone native Three.js test route", () => {
   it("does not mount That Open CAD simultaneously with native WebGL", () => {

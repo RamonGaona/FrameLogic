@@ -1,6 +1,6 @@
 {
   "name": "framelogic",
-  "version": "0.1.216",
+  "version": "0.1.217",
   "private": true,
   "workspaces": [
     "apps/*",
@@ -39,5 +39,10 @@
     "mcp:deploy": "npx wrangler@4.158.0 deploy --config apps/mcp/wrangler.jsonc",
     "test:dwg-recovery": "vitest run packages/bim/core/src/import/CadDwgRecoveryDecision.test.ts packages/bim/core/src/import/CadImportScaleSafety.test.ts tests/dwgRecoveryBuildConfig.test.ts",
     "test:cota-cad": "vitest run packages/bim/core/src/import/CotaCompactCadGeometry.test.ts packages/bim/core/src/import/CadCompactReferenceTransforms.test.ts packages/bim/core/src/design/CadCotaPackedReference.test.ts tests/cotaCadBridgeIntegration.test.ts"
+  },
+  "allowScripts": {
+    "@prisma/engines@7.10.1": true,
+    "prisma@7.10.1": true,
+    "bcrypt@6.0.0": true
   }
 }

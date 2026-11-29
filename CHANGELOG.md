@@ -15,6 +15,12 @@ Este archivo registra los cambios relevantes de cada versión visible de FrameLo
 
 ---
 
+## v0.1.217 — 2026-11-27 (actualización de FrameLogic)
+
+- Incorpora la autenticación y la aprobación de usuarios con PostgreSQL y contratos HTTP compartidos.
+
+---
+
 ## v0.1.216 — 2026-11-20 (ángulo de LINE junto al extremo móvil)
 
 - **Posición del ángulo:** el indicador temporal de ángulo de LINE toma como anclaje el punto final móvil del segmento, en lugar del punto de inicio fijo. Conserva el ángulo calculado respecto al eje X del WorkPlane activo (o X global si está desactivado).

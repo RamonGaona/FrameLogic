@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const read = (path: string) =>
-  readFileSync(new URL(path, import.meta.url), "utf8");
+  readFileSync(new URL(path, import.meta.url), "utf8").replaceAll("\r\n", "\n");
 
 describe("Model Space orthographic-only safety workaround", () => {
   it("prevents UI, keyboard and legacy API callers from activating perspective", () => {
