@@ -37,6 +37,19 @@ jobs:
       - name: Install Linux native bindings
         run: npm install --no-save --package-lock=false @rolldown/binding-linux-x64-gnu@1.2.8 lightningcss-linux-x64-gnu@1.33.0
 
+      - name: Build HTTP contracts
+        run: npm run build --workspace @framelogic/contracts
+
+      - name: Generate Prisma client
+        working-directory: packages/database
+        run: npm exec --offline -- prisma generate --config prisma7.config.ts
+
+      - name: Typecheck API
+        run: npm exec --offline -- tsc -p apps/api/tsconfig.json --noEmit --incremental false
+
+      - name: Build API
+        run: npm run build --workspace api
+
       - name: Typecheck
         run: npm run typecheck
 
@@ -49,8 +62,18 @@ jobs:
       - name: Local browser chat parser tests
         run: npm run test:browser-chat
 
-      - name: Domain and geometry tests
+      - name: API, domain and geometry unit tests
+        env:
+          DATABASE_URL: postgresql://ci:ci@127.0.0.1:1/unused
         run: npm test
+
+      - name: API end-to-end tests
+        env:
+          DATABASE_URL: postgresql://ci:ci@127.0.0.1:1/unused
+          APPROVAL_POSTGRES_TEST: '1'
+        run: |
+          docker pull postgres:16
+          npm run test:e2e --workspace api
 
       - name: Exact STEP geometric snapping regression
         run: npm run test:geometric-snaps

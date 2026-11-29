@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const read = (path: string) =>
-  readFileSync(new URL(path, import.meta.url), "utf8");
+  readFileSync(new URL(path, import.meta.url), "utf8").replaceAll("\r\n", "\n");
 
 describe("Experimental native Three.js renderer boundaries", () => {
   it("starts only through an explicit URL opt-in and leaves main rendering active", () => {
