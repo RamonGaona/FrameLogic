@@ -15,6 +15,12 @@ Este archivo registra los cambios relevantes de cada versión visible de FrameLo
 
 ---
 
+## v0.1.217 — 2026-11-30 (nombres genéricos en pruebas del catálogo)
+
+- **Pruebas de posiciones:** se sustituyen nombres corporativos utilizados como datos de ejemplo por identificadores genéricos en `positionsFlatCatalog.test.ts`.
+- **Comportamiento conservado:** la prueba sigue comprobando la deduplicación de nombres sin distinción de mayúsculas, la separación por comas, punto y coma y saltos de línea, y el orden de familias resultante.
+- **Alcance:** no se modifican funciones del catálogo, piezas, archivos de proyectos, datos reales ni configuración de despliegue. Los cambios de `package.json`, `package-lock.json` y este changelog mantienen la política de versionado.
+
 ## v0.1.216 — 2026-11-20 (ángulo de LINE junto al extremo móvil)
 
 - **Posición del ángulo:** el indicador temporal de ángulo de LINE toma como anclaje el punto final móvil del segmento, en lugar del punto de inicio fijo. Conserva el ángulo calculado respecto al eje X del WorkPlane activo (o X global si está desactivado).

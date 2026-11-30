@@ -33,8 +33,8 @@ describe("universal POSITIONS v2, position/code/free-text families",()=>{
     ]);
   });
   it("accepts arbitrary client names and deduplicates pasted comma-separated families",()=>{
-    expect(freeFamilies("INCYE, Cliente Norte, incye; Grupo A\nGrupo B"))
-      .toEqual(["INCYE","Cliente Norte","Grupo A","Grupo B"]);
+    expect(freeFamilies("Cliente Central, Cliente Norte, cliente central; Grupo A\nGrupo B"))
+      .toEqual(["Cliente Central","Cliente Norte","Grupo A","Grupo B"]);
     expect(updateFlatItem(example(),1,{familias:["Cliente 2027","Personalizada"]})
       .items[1]?.familias).toEqual(["Cliente 2027","Personalizada"]);
     expect(validateFlatPositionsFile({
