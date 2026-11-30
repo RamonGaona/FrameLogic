@@ -15,6 +15,13 @@ Este archivo registra los cambios relevantes de cada versión visible de FrameLo
 
 ---
 
+## v0.1.218 — 2026-11-30 (extracción incremental del editor de escala PDF)
+
+- **Módulos Paper Space:** se extrae de `GeneralPdfController.ts` la construcción y sincronización DOM del editor de escala individual de cada View al módulo `DrawingViewScaleEditor.ts`. El controlador conserva la validación del denominador, los cambios de modelo, la persistencia, el cálculo de límites y las notificaciones.
+- **Compatibilidad:** se mantienen la barra de View y los editores de cada fila del árbol, escalas AUTO/preestablecidas/personalizadas, confirmación por Enter, borradores personalizados con foco y deshabilitación temporal durante cambios de orientación/proyección/detalle.
+- **Pruebas:** nueva suite `DrawingViewScaleEditor.test.ts` integrada a `npm run test:drawings`, con verificación de selección de View, aplicación de escala y conservación del borrador mientras cambia el estado de interfaz.
+- **Alcance:** primera etapa acotada de una refactorización progresiva, sin cambios a geometría 3D, cotas, composición de hojas, PDF exportado, archivos guardados ni interfaz esperada.
+
 ## v0.1.217 — 2026-11-30 (nombres genéricos en pruebas del catálogo)
 
 - **Pruebas de posiciones:** se sustituyen nombres corporativos utilizados como datos de ejemplo por identificadores genéricos en `positionsFlatCatalog.test.ts`.
