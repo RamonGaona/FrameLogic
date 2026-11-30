@@ -32,13 +32,13 @@ export function createDrawingViewScaleEditor(options: DrawingViewScaleEditorOpti
   const select = document.createElement("select");
   select.dataset["framelogicViewScale"] = "true";
   select.title = "Escala de la View individual: AUTO, normalizada o personalizada";
-  const options: Array<readonly [string, string]> = [
+  const scaleChoices: Array<readonly [string, string]> = [
     ["AUTO", "AUTO"],
     ...DRAWING_VIEW_SCALE_PRESETS.map((denominator) =>
       [String(denominator), formatDrawingViewScale(denominator)] as const),
     [DRAWING_VIEW_CUSTOM_SCALE, "Personalizada…"],
   ];
-  for (const [value, label] of options) {
+  for (const [value, label] of scaleChoices) {
     const option = document.createElement("option");
     option.value = value;
     option.textContent = label;
@@ -92,7 +92,7 @@ export function createDrawingViewScaleEditor(options: DrawingViewScaleEditorOpti
   });
   root.append(caption, select, input, apply);
   return root;
-  }
+}
 
 export function syncDrawingViewScaleEditor(
   editor: HTMLDivElement,
@@ -121,4 +121,4 @@ export function syncDrawingViewScaleEditor(
   select.disabled = disabled;
   input.disabled = disabled;
   apply.disabled = disabled;
-  }
+}
