@@ -1,6 +1,6 @@
 # Hoja de ruta de FrameLogic
 
-**Estado de referencia:** 1 de diciembre de 2026. **Base técnica revisada:** \`main\`, v0.1.218.  
+**Estado de referencia:** 1 de diciembre de 2026. **Base técnica revisada:** `main`, v0.1.218.  
 **Naturaleza:** planificación orientativa de un producto en desarrollo; no constituye un compromiso de entrega ni certifica que las funcionalidades estén aceptadas.
 
 FrameLogic se desarrolla como modelador CAD 3D web de piezas y ensamblajes, con orientación a estructuras metálicas y posibilidad de adaptar catálogos y flujos a distintos equipos. Los objetivos de largo plazo se mantienen separados de lo realmente implementado.
@@ -8,9 +8,9 @@ FrameLogic se desarrolla como modelador CAD 3D web de piezas y ensamblajes, con 
 ## Cómo interpretar las actividades
 
 - **Prioridad:** P0 = corregir o validar antes de ampliar el uso; P1 = siguiente incremento; P2 = desarrollo posterior; P3 = visión a largo plazo. No implica fecha de ejecución.
-- **Estado:** \`Implementado parcialmente\`, \`En desarrollo\`, \`Pendiente\`, \`Por validar\` o \`Conceptual\`. Un estado de implementación no equivale a aceptación visual.
+- **Estado:** `Implementado parcialmente`, `En desarrollo`, `Pendiente`, `Por validar` o `Conceptual`. Un estado de implementación no equivale a aceptación visual.
 - **Responsable:** se indica el *rol propuesto*. Las asignaciones personales están **sin confirmar**. No se presupone que una persona o empresa haya asumido el trabajo.
-- **Versión objetivo:** \`Por definir\` cuando no existe compromiso de release; las versiones mencionadas como base describen trabajo ya publicado.
+- **Versión objetivo:** `Por definir` cuando no existe compromiso de release; las versiones mencionadas como base describen trabajo ya publicado.
 - **Dependencias:** IDs de actividades, artefactos o issues que condicionan el cierre.
 
 ## Actividades y responsables
@@ -19,10 +19,10 @@ FrameLogic se desarrolla como modelador CAD 3D web de piezas y ensamblajes, con 
 | --- | --- | --- | --- | --- | --- | --- |
 | FL-01 | Ejecutar una batería reproducible de pruebas **reales en navegador** (LINE, STEP, gizmos, ensamblajes, planos y guardado) con capturas/resultados por versión | P0 | QA / mantenimiento | Por definir | Pendiente | Casos y evidencias en [VALIDACION_FUNCIONAL.md](VALIDACION_FUNCIONAL.md) |
 | FL-02 | Completar paridad funcional del Model Space Three.js con STEP, DWG/DXF, referencias, Ctrl-copia, ensambles multinivel y SNAP | P0 | CAD / viewport | Por definir | En desarrollo | [Issue #132](https://github.com/RamonGaona/FrameLogic/issues/132), FL-01 |
-| FL-03 | Validar guardar → cerrar → abrir proyectos \`.flproject\`, conservando geometría, jerarquía, referencias, vistas y dimensiones | P0 | CAD / proyectos | Por definir | Por validar | FL-01, datos STEP/DWG representativos |
+| FL-03 | Validar guardar → cerrar → abrir proyectos `.flproject`, conservando geometría, jerarquía, referencias, vistas y dimensiones | P0 | CAD / proyectos | Por definir | Por validar | FL-01, datos STEP/DWG representativos |
 | FL-04 | Revisar precisión de cotas, HLR, detalles, menús y PDF final de Paper Space con piezas reales | P0 | Dibujo técnico / QA | Por definir | En desarrollo | [Issue #84](https://github.com/RamonGaona/FrameLogic/issues/84), FL-01, FL-03 |
 | FL-05 | Verificar que **Piezas → Insertar (demo)** sea localizable y completar su flujo con los STEP publicados | P1 | Web / experiencia de usuario | Por definir | Por validar | [Guía STEP](examples/STEP_LINE_DEMO.md), FL-01 |
-| FL-06 | Continuar la refactorización de \`GeneralPdfController.ts\` por módulos, sin cambiar PDF ni persistencia | P1 | Arquitectura / dibujo | Por definir | En desarrollo (primera extracción en v0.1.218) | Pruebas \`test:drawings\`, FL-04 |
+| FL-06 | Continuar la refactorización de `GeneralPdfController.ts` por módulos, sin cambiar PDF ni persistencia | P1 | Arquitectura / dibujo | Por definir | En desarrollo (primera extracción en v0.1.218) | Pruebas `test:drawings`, FL-04 |
 | FL-07 | Medir tiempos, memoria y estabilidad con ensambles grandes STEP y referencias DWG, usando archivos y criterios comparables | P1 | Rendimiento / CAD | Por definir | Pendiente | FL-02, FL-01 |
 | FL-08 | Consolidar catálogos JSON, posiciones y reglas configurables para distintos flujos empresariales | P1 | Producto / catálogos | Por definir | Implementado parcialmente; ampliación pendiente | Pruebas de catálogos y configuración, FL-03 |
 | FL-09 | Evaluar autenticación, permisos por rol, acceso a proyectos y futura colaboración multiusuario | P2 | Plataforma / seguridad | Por definir | Conceptual / trabajo preliminar en [PR #148 (borrador)](https://github.com/RamonGaona/FrameLogic/pull/148) | Diseño de identidades, almacenamiento y autorización |
@@ -45,7 +45,7 @@ FrameLogic se desarrolla como modelador CAD 3D web de piezas y ensamblajes, con 
 
 ## Actividad reciente verificable
 
-- **v0.1.218, [PR #150](https://github.com/RamonGaona/FrameLogic/pull/150):** primera extracción del editor de escala PDF; \`Validate\` y \`Web build\` aprobados. No implica que todas las interacciones de Paper Space se hayan probado en un navegador.
+- **v0.1.218, [PR #150](https://github.com/RamonGaona/FrameLogic/pull/150):** primera extracción del editor de escala PDF; `Validate` y `Web build` aprobados. No implica que todas las interacciones de Paper Space se hayan probado en un navegador.
 - **v0.1.215–v0.1.216, [PR #146](https://github.com/RamonGaona/FrameLogic/pull/146) y [PR #147](https://github.com/RamonGaona/FrameLogic/pull/147):** ajustes de etiquetas de longitud y ángulo en LINE.
 - **v0.1.207–v0.1.208, [PR #138](https://github.com/RamonGaona/FrameLogic/pull/138) y [PR #139](https://github.com/RamonGaona/FrameLogic/pull/139):** integración del Model Space Three.js principal; la paridad total se sigue gestionando en el issue #132.
 
