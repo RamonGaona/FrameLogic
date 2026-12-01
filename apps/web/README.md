@@ -1,32 +1,34 @@
-# React + TypeScript + Vite
+# FrameLogic Web
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Aplicación web de FrameLogic, desarrollada con React, TypeScript, Vite y Three.js. Esta carpeta contiene la interfaz de Model Space, herramientas de piezas y catálogos y los flujos que conectan edición CAD y dibujo técnico con los paquetes de dominio y geometría del monorepositorio.
 
-Currently, two official plugins are available:
+**Estado:** producto en desarrollo y validación. Para conocer qué funciones tienen pruebas automáticas y cuáles necesitan aceptación en navegador, consultar la [matriz de validación](../../../docs/VALIDACION_FUNCIONAL.md).
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Iniciar en desarrollo
 
-## React Compiler
+La versión de Node definida por el repositorio está en [`.node-version`](../../../.node-version). Desde la raíz:
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+~~~sh
+npm ci
+npm run dev
+~~~
 
-## Expanding the Oxlint configuration
+El servidor de desarrollo utiliza el workspace `@framelogic/web`. Para compilar:
 
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `oxlint-tsgolint` and editing `.oxlintrc.json`:
+~~~sh
+npm run typecheck
+npm run build
+~~~
 
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
-```
+Las verificaciones de CI se ejecutan mediante [GitHub Actions](https://github.com/RamonGaona/FrameLogic/actions); una compilación correcta no demuestra por sí sola el funcionamiento de los controles interactivos.
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+## Dónde encontrar información
+
+- [Presentación y demostración](../../../README.md)
+- [Hoja de ruta y próximas integraciones](../../../docs/ROADMAP.md)
+- [Matriz de aceptación funcional y pasos reproducibles](../../../docs/VALIDACION_FUNCIONAL.md)
+- [Migración de Model Space a Three.js](../../../docs/architecture/FRAMELOGIC_THREE_VIEWPORT_MIGRATION.md)
+- [Ejemplo STEP / Insertar (demo)](../../../docs/examples/STEP_LINE_DEMO.md)
+- [Historial de versiones](../../../CHANGELOG.md)
+
+Este README documenta la aplicación del monorepositorio; no sustituye la documentación del proyecto ni declara completas las integraciones futuras de cálculo estructural, ERP, BIM 4D o colaboración multiusuario.
