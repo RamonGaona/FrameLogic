@@ -15,6 +15,14 @@ Este archivo registra los cambios relevantes de cada versión visible de FrameLo
 
 ---
 
+## v0.1.219 — 2026-12-01 (hoja de ruta, validación funcional y presentación pública)
+
+- **Información pública:** se crea `README.md` en la raíz con descripción del producto CAD/ensamblajes, alcance de desarrollo, acceso a demostración, arquitectura y ejemplos de evaluación. Se explicita que la adaptación por empresa necesita definición y validación individual, sin prometer productividad ni prestaciones no medidas.
+- **Planificación:** nuevo `docs/ROADMAP.md` con actividades, prioridad, rol responsable propuesto, versión objetivo, estado, dependencias e hitos sin fechas comprometidas. Diferencia trabajo activo, funciones por validar y visión futura de cálculo estructural, ERP, BIM 4D, multiusuario y trabajo offline.
+- **Calidad funcional:** nuevo `docs/VALIDACION_FUNCIONAL.md` con matriz por función, referencia de tests, protocolos de aceptación en navegador y plantilla de evidencia; la aprobación de CI no se confunde con validación manual.
+- **Navegación:** `docs/README.md` pasa a ser índice de documentación y `apps/web/README.md` deja de mostrar el texto genérico de Vite. Los enlaces facilitan revisión humana y por asistentes de análisis de repositorios.
+- **Alcance:** cambio documental. No altera funciones, navegación CAD, STEP/DWG, geometría, proyectos, vistas, PDF ni configuración de Cloudflare. La verificación de CI y el despliegue deben confirmarse por separado.
+
 ## v0.1.218 — 2026-11-30 (extracción incremental del editor de escala PDF)
 
 - **Módulos Paper Space:** se extrae de `GeneralPdfController.ts` la construcción y sincronización DOM del editor de escala individual de cada View al módulo `DrawingViewScaleEditor.ts`. El controlador conserva la validación del denominador, los cambios de modelo, la persistencia, el cálculo de límites y las notificaciones.
