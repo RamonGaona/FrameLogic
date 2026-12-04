@@ -1,4 +1,6 @@
 import { randomBytes } from 'node:crypto';
+import { readdirSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
 import type { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
@@ -20,6 +22,7 @@ import {
 import {
   approvalOperators as operators,
   operatorEmail,
+  reapplyApprovalMigrations,
   seedApprovalOperators,
   startApprovalPostgres,
   waitFor,
@@ -75,6 +78,50 @@ describe.skipIf(process.env.APPROVAL_POSTGRES_TEST !== '1')(
         fixture?.stop();
       }
     }, 30_000);
+
+    it('aplica la cadena versionada y conserva historial y datos al repetir migrate deploy', async () => {
+      const directory = new URL(
+        '../../../packages/database/prisma/migrations/',
+        import.meta.url,
+      );
+      const expected = readdirSync(directory, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory())
+        .map((entry) => entry.name)
+        .sort();
+      expect(expected.length).toBeGreaterThan(0);
+      const history = () => prisma!.$queryRaw<
+        {
+          id: string;
+          migration_name: string;
+          checksum: string;
+          finished_at: Date | null;
+          rolled_back_at: Date | null;
+          applied_steps_count: number;
+        }[]
+      >`
+        SELECT id, migration_name, checksum, finished_at, rolled_back_at, applied_steps_count
+        FROM "_prisma_migrations" ORDER BY migration_name
+      `;
+      const users = () =>
+        prisma!.user.findMany({
+          orderBy: { id: 'asc' },
+        });
+      const before = await history();
+      expect(before.map((row) => row.migration_name)).toEqual(expected);
+      for (const row of before) {
+        expect(row.finished_at).toBeInstanceOf(Date);
+        expect(row.rolled_back_at).toBeNull();
+        expect(row.applied_steps_count).toBeGreaterThan(0);
+      }
+      const seeded = await users();
+      expect(seeded.map((user) => user.id)).toEqual(
+        expect.arrayContaining([...operators]),
+      );
+      reapplyApprovalMigrations(fixture!);
+      expect(await history()).toEqual(before);
+      // Comparar también los hashes sin incluir los registros en el diagnóstico.
+      expect(isDeepStrictEqual(await users(), seeded)).toBe(true);
+    }, 60_000);
 
     it('registra, aprueba y bloquea por HTTP sin cambiar la contraseña guardada', async () => {
       const email = 'new-account@example.test';

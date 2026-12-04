@@ -1,7 +1,10 @@
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { setTimeout as delay } from 'node:timers/promises';
+import { readFileSync, realpathSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { devNull } from 'node:os';
+import { dirname, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import * as bcrypt from 'bcrypt';
 import type { prisma } from '@framelogic/database';
 
@@ -15,105 +18,359 @@ export function operatorEmail(id: string): string {
   return `${id}@example.test`;
 }
 
+const databaseDir = fileURLToPath(
+  new URL('../../../../packages/database/', import.meta.url),
+);
+const workspaceRequire = createRequire(
+  new URL('../../../../packages/database/package.json', import.meta.url),
+);
+const fullContainerId = /^[0-9a-f]{64}$/;
+// Solo la instancia original puede repetir la migración. No se usa la URL del llamador.
+const repeatDeploy = new WeakMap<object, () => void>();
+
+export function reapplyApprovalMigrations(
+  fixture: Awaited<ReturnType<typeof startApprovalPostgres>>,
+): void {
+  const deploy = repeatDeploy.get(fixture);
+  if (!deploy) throw new Error('El fixture no pertenece a esta ejecución');
+  deploy();
+}
+
+function localPrismaCli(): string {
+  const manifest = workspaceRequire.resolve('prisma/package.json');
+  const pkg = JSON.parse(readFileSync(manifest, 'utf8')) as {
+    version: string;
+    bin: { prisma: string };
+  };
+  const cli = realpathSync(resolve(dirname(manifest), pkg.bin.prisma));
+  const root = realpathSync(resolve(databaseDir, '../..'));
+  if (pkg.version !== '7.10.1' || !cli.startsWith(root + sep)) {
+    throw new Error('Se requiere la CLI Prisma 7.10.1 de este worktree');
+  }
+  return cli;
+}
+
+function systemEnvironment(): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const key of [
+    'PATH',
+    'SystemRoot',
+    'TEMP',
+    'TMP',
+    'TMPDIR',
+    'HOME',
+    'USERPROFILE',
+    'LOCALAPPDATA',
+  ]) {
+    const value = process.env[key];
+    if (value !== undefined) env[key] = value;
+  }
+  return env;
+}
+
+class CommandFailure extends Error {
+  readonly exitStatus: number | null;
+  constructor(message: string, exitStatus: number | null) {
+    super(message);
+    this.exitStatus = exitStatus;
+  }
+}
+
+function run(
+  file: string,
+  args: string[],
+  env: NodeJS.ProcessEnv,
+  phase: string,
+  cwd?: string,
+  timeout = 30_000,
+): string {
+  try {
+    return execFileSync(file, args, {
+      cwd,
+      env,
+      encoding: 'utf8',
+      shell: false,
+      windowsHide: true,
+      timeout,
+      killSignal: 'SIGKILL',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }).trim();
+  } catch (error) {
+    // Los errores de Node pueden incluir el entorno, stdout o stderr del hijo.
+    const { code, status } = error as { code?: string; status?: number };
+    let detail = '';
+    switch (code) {
+      case 'ETIMEDOUT':
+        detail = ' (tiempo agotado)';
+        break;
+      case 'ENOENT':
+        detail = ' (ejecutable no encontrado)';
+        break;
+      case 'EACCES':
+      case 'EPERM':
+        detail = ' (permiso denegado)';
+        break;
+      default:
+        if (typeof status === 'number') detail = ` (salida ${status})`;
+    }
+    throw new CommandFailure(
+      `Falló ${phase}${detail}`,
+      typeof status === 'number' ? status : null,
+    );
+  }
+}
+
+function localDockerEndpoint(env: NodeJS.ProcessEnv): string {
+  const windows = process.platform === 'win32';
+  const context = windows ? 'desktop-linux' : 'default';
+  const endpoint = windows
+    ? 'npipe:////./pipe/dockerDesktopLinuxEngine'
+    : 'unix:///var/run/docker.sock';
+  const selected =
+    process.env.DOCKER_CONTEXT ||
+    run('docker', ['context', 'show'], env, 'la lectura del contexto Docker');
+  if (
+    (process.env.DOCKER_HOST && process.env.DOCKER_HOST !== endpoint) ||
+    selected !== context
+  ) {
+    throw new Error('El fixture requiere el contexto local de Docker');
+  }
+  const actual = run(
+    'docker',
+    ['context', 'inspect', context, '--format', '{{.Endpoints.docker.Host}}'],
+    env,
+    'la verificación del motor Docker',
+  );
+  if (actual !== endpoint)
+    throw new Error('El endpoint Docker no corresponde al motor local');
+  return endpoint;
+}
+
 export async function startApprovalPostgres() {
+  const cli = localPrismaCli();
+  const env = systemEnvironment();
+  const endpoint = localDockerEndpoint(env);
+  const docker = (
+    args: string[],
+    phase: string,
+    extraEnv?: NodeJS.ProcessEnv,
+    timeout?: number,
+  ) =>
+    run(
+      'docker',
+      ['--host', endpoint, ...args],
+      { ...env, ...extraEnv },
+      phase,
+      undefined,
+      timeout,
+    );
+
   const suffix = randomBytes(8).toString('hex');
   const container = `framelogic-approval-test-${suffix}`;
   const database = `approval_test_${suffix}`;
   const password = randomBytes(32).toString('hex');
+  const label = `framelogic.approval-fixture=${randomBytes(16).toString('hex')}`;
+  let id = '';
+  let stopped = false;
 
-  docker(
-    [
-      'run',
-      '--rm',
-      '--detach',
-      '--name',
-      container,
-      '--publish',
-      '127.0.0.1::5432',
-      '--env',
-      'POSTGRES_PASSWORD',
-      '--env',
-      'POSTGRES_DB',
-      'postgres:16',
-    ],
-    {
-      env: {
-        ...process.env,
-        POSTGRES_PASSWORD: password,
-        POSTGRES_DB: database,
+  function findOwned(timeout?: number) {
+    return docker(
+      [
+        'ps',
+        '-aq',
+        '--no-trunc',
+        '--filter',
+        `label=${label}`,
+        '--filter',
+        `name=^/${container}$`,
+      ],
+      'la identificación del contenedor para limpieza',
+      undefined,
+      timeout,
+    );
+  }
+
+  function removeOwned(owned: string) {
+    if (owned) {
+      if (!fullContainerId.test(owned) || (id && owned !== id)) {
+        throw new Error(
+          'La identidad del contenedor para limpieza es incoherente',
+        );
+      }
+      docker(
+        ['rm', '--force', '--volumes', owned],
+        'la limpieza del contenedor de pruebas',
+      );
+    }
+    stopped = true;
+  }
+
+  function stop() {
+    if (!stopped) removeOwned(findOwned());
+  }
+
+  async function reconcileCreate() {
+    const deadline = performance.now() + 3_000;
+    let remaining = 3_000;
+    let inventoryError: Error | undefined;
+    while (remaining > 0) {
+      let owned = '';
+      try {
+        owned = findOwned(Math.min(1_000, Math.ceil(remaining)));
+        inventoryError = undefined;
+      } catch (error) {
+        inventoryError = error as Error;
+      }
+      if (owned) {
+        removeOwned(owned);
+        return;
+      }
+      const pause = Math.min(200, deadline - performance.now());
+      if (pause > 0) await delay(pause);
+      remaining = deadline - performance.now();
+    }
+    const reason = inventoryError ? `. ${inventoryError.message}` : '';
+    throw new Error(
+      `No se pudo confirmar la ausencia de ${container}${reason}`,
+    );
+  }
+
+  function verifiedUrl() {
+    if (
+      stopped ||
+      docker(
+        [
+          'inspect',
+          '--type',
+          'container',
+          '--format',
+          '{{.State.Running}}',
+          id,
+        ],
+        'la verificación del estado del contenedor',
+      ) !== 'true'
+    ) {
+      throw new Error('El contenedor de pruebas no está activo');
+    }
+    const binding = docker(
+      ['port', id, '5432/tcp'],
+      'la verificación del puerto de pruebas',
+    );
+    const port = /^127\.0\.0\.1:([1-9]\d{0,4})$/.exec(binding)?.[1];
+    if (!port || Number(port) > 65535)
+      throw new Error('El puerto del fixture no es de loopback válido');
+    const actual = docker(
+      [
+        'exec',
+        id,
+        'psql',
+        '-XAtw',
+        '-U',
+        'postgres',
+        '-d',
+        database,
+        '-c',
+        'SELECT current_database()',
+      ],
+      'la verificación de la base desechable',
+    );
+    if (actual !== database)
+      throw new Error('La base no corresponde al fixture');
+    return `postgresql://postgres:${password}@127.0.0.1:${port}/${database}`;
+  }
+
+  function deployMigrations() {
+    const url = verifiedUrl();
+    run(
+      process.execPath,
+      [cli, 'migrate', 'deploy', '--config', 'prisma7.config.ts'],
+      {
+        ...env,
+        DATABASE_URL: url,
+        DOTENV_CONFIG_PATH: devNull,
+        CHECKPOINT_DISABLE: '1',
       },
-    },
-  );
+      'la aplicación de migraciones Prisma',
+      databaseDir,
+    );
+    return url;
+  }
 
-  const stop = () => {
-    docker(['stop', container]);
-  };
   try {
+    const created = docker(
+      [
+        'create',
+        '--pull=never',
+        '--rm',
+        '--name',
+        container,
+        '--label',
+        label,
+        '--tmpfs',
+        '/var/lib/postgresql/data',
+        '--publish',
+        '127.0.0.1::5432',
+        '--env',
+        'POSTGRES_PASSWORD',
+        '--env',
+        'POSTGRES_DB',
+        'postgres:16',
+      ],
+      'la creación del contenedor',
+      { POSTGRES_PASSWORD: password, POSTGRES_DB: database },
+    );
+    if (!fullContainerId.test(created))
+      throw new Error('Docker no devolvió un ID válido');
+    id = created;
+    docker(['start', id], 'el arranque del contenedor');
     await waitFor(
       () => {
         try {
-          docker([
-            'exec',
-            container,
-            'pg_isready',
-            '-h',
-            '127.0.0.1',
-            '-U',
-            'postgres',
-            '-d',
-            database,
-          ]);
+          docker(
+            [
+              'exec',
+              id,
+              'pg_isready',
+              '-h',
+              '127.0.0.1',
+              '-U',
+              'postgres',
+              '-d',
+              database,
+            ],
+            'la espera de PostgreSQL',
+          );
           return true;
-        } catch {
-          return false;
+        } catch (error) {
+          // pg_isready: 1 mientras arranca, 2 si aún no acepta conexiones.
+          if (
+            error instanceof CommandFailure &&
+            (error.exitStatus === 1 || error.exitStatus === 2)
+          )
+            return false;
+          throw error;
         }
       },
       30_000,
       'PostgreSQL de pruebas no inició',
     );
 
-    const port = /^127\.0\.0\.1:(\d+)$/m.exec(
-      docker(['port', container, '5432/tcp']),
-    )?.[1];
-    if (!port)
-      throw new Error(
-        'El contenedor de pruebas no tiene un puerto local asignado',
+    const fixture = { container, database, url: deployMigrations(), stop };
+    repeatDeploy.set(fixture, deployMigrations);
+    return fixture;
+  } catch (primary) {
+    try {
+      if (id) stop();
+      else await reconcileCreate();
+    } catch (cleanup) {
+      throw new AggregateError(
+        [primary, cleanup],
+        `${(primary as Error).message}. Revisar limpieza de ${container}. ${(cleanup as Error).message}`,
       );
-
-    const migration = readFileSync(
-      new URL(
-        '../../../../packages/database/prisma/migrations/20261022034349_init/migration.sql',
-        import.meta.url,
-      ),
-      'utf8',
-    );
-    docker(
-      [
-        'exec',
-        '-i',
-        container,
-        'psql',
-        '-U',
-        'postgres',
-        '-d',
-        database,
-        '-v',
-        'ON_ERROR_STOP=1',
-      ],
-      {
-        input: migration,
-      },
-    );
-
-    return {
-      container,
-      database,
-      url: `postgresql://postgres:${password}@127.0.0.1:${port}/${database}`,
-      stop,
-    };
-  } catch (error) {
-    stop();
-    throw error;
+    }
+    throw new Error(`${(primary as Error).message} [${container}]`, {
+      cause: primary,
+    });
   }
 }
 
@@ -141,15 +398,8 @@ export async function seedApprovalOperators(
   });
 }
 
-function docker(
-  args: string[],
-  options: { input?: string; env?: NodeJS.ProcessEnv } = {},
-) {
-  return execFileSync('docker', args, {
-    encoding: 'utf8',
-    timeout: 30_000,
-    ...options,
-  }).trim();
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 export async function waitFor(

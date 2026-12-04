@@ -78,7 +78,13 @@ try {
 }
 ```
 
-La prueba crea un contenedor `framelogic-approval-test-…` con un puerto local efímero, aplica el esquema inicial existente a una base exclusiva y prepara tres operadores ficticios. El recorrido comprueba registro 201, login pendiente 401, aprobación 200, login 200, bloqueo 200 y nuevo login 401. También comprueba los contratos, el JWT de 86.400 segundos, las operaciones de los tres operadores y los bloqueos cruzados concurrentes. El contenedor se retira al finalizar.
+El fixture requiere la imagen local `postgres:16` y el contexto `desktop-linux` en Windows o `default` sobre el socket local en Linux. Crea un contenedor `framelogic-approval-test-…` con datos en memoria, base exclusiva y puerto efímero en loopback. Comprueba el motor, el contenedor, la publicación del puerto y la identidad de la base antes de ejecutar la CLI Prisma 7.10.1 del worktree. Desde `packages/database` aplica la cadena versionada con `migrate deploy --config prisma7.config.ts`. El proceso recibe la URL generada para esa ejecución. Al terminar, el fixture identifica su contenedor por etiqueta y nombre y lo retira por ID.
+
+Si Docker pierde la respuesta de creación, el fixture busca el nombre exacto y la etiqueta aleatoria de esa ejecución durante 3 segundos. Entre consultas espera 200 ms para dar tiempo al motor a registrar el contenedor sin sondearlo continuamente. Cada consulta dispone de hasta 1 segundo o del plazo restante, el menor de los dos. Si aparece un único ID completo, el fixture solicita su eliminación con un límite independiente de 30 segundos. Si vence la búsqueda, el error conserva la causa inicial e indica qué contenedor podría seguir existiendo. Una terminación forzada del proceso o un motor inaccesible pueden impedir la limpieza.
+
+La verificación presupone que el host, el motor Docker local y los procesos con acceso a loopback son de confianza. Entre la comprobación del puerto y la conexión posterior de Prisma, otro proceso con control del host podría reasignar ese puerto. Antes de usar el fixture en un runner compartido con procesos no confiables, hay que reevaluar el aislamiento.
+
+Una prueba compara las carpetas de migración con el historial completo en `_prisma_migrations` y repite la aplicación sobre la misma base, comprobando que conserva el historial y las cuentas sembradas. En F1-B2 la cadena contiene una migración. La actualización con cuentas existentes entre dos migraciones reales corresponde a F1-B3. Los otros dos casos cubren el recorrido de registro, aprobación, login y bloqueo, los contratos HTTP, el JWT de 86.400 segundos y los bloqueos cruzados concurrentes.
 
 ### Repetir el recorrido en Postman
 
