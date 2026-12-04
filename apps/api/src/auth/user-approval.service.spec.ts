@@ -5,6 +5,8 @@ import { JwtService } from '@nestjs/jwt';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { UserApprovalService } from './user-approval.service.js';
 
+import { AccessTokenVerifier } from './access-token-verifier.js';
+
 const { transaction, findUser, updateUser } = vi.hoisted(() => ({
   transaction: vi.fn(),
   findUser: vi.fn(),
@@ -35,8 +37,8 @@ describe('UserApprovalService', () => {
     vi.resetAllMocks();
     vi.stubEnv('APPROVAL_OPERATOR_IDS', operators.join(','));
     vi.spyOn(Logger.prototype, 'log').mockImplementation(audit);
-    service = new UserApprovalService(jwt);
-    authorization = `Bearer ${await jwt.signAsync({ sub: operators[0] }, { expiresIn: '1h' })}`;
+    service = new UserApprovalService(new AccessTokenVerifier(jwt));
+    authorization = `Bearer ${await jwt.signAsync({ sub: operators[0], tokenVersion: 0 }, { expiresIn: '1h' })}`;
     const tx = { user: { findUnique: findUser, update: updateUser } };
     transaction.mockImplementation((run: (client: typeof tx) => unknown) =>
       run(tx),
@@ -54,14 +56,21 @@ describe('UserApprovalService', () => {
       `APPROVAL_OPERATOR_IDS="${operators.join(', ')}"\n`,
     );
     findUser
-      .mockResolvedValueOnce({ approved: true })
-      .mockResolvedValueOnce(target);
+      .mockResolvedValueOnce({
+        id: operators[0],
+        approved: true,
+        tokenVersion: 0,
+      })
+      .mockResolvedValueOnce({ ...target, tokenVersion: 0 });
 
     await expect(
-      new UserApprovalService(jwt).setApproval(authorization, {
-        id: target.id,
-        approved: false,
-      }),
+      new UserApprovalService(new AccessTokenVerifier(jwt)).setApproval(
+        authorization,
+        {
+          id: target.id,
+          approved: false,
+        },
+      ),
     ).resolves.toMatchObject({ id: target.id, approved: false });
     expect(readEnvFile).toHaveBeenCalledWith(
       new URL('../../.env', import.meta.url),
@@ -75,14 +84,21 @@ describe('UserApprovalService', () => {
       'APPROVAL_OPERATOR_IDS=other-a,other-b,other-c\n',
     );
     findUser
-      .mockResolvedValueOnce({ approved: true })
-      .mockResolvedValueOnce(target);
+      .mockResolvedValueOnce({
+        id: operators[0],
+        approved: true,
+        tokenVersion: 0,
+      })
+      .mockResolvedValueOnce({ ...target, tokenVersion: 0 });
 
     await expect(
-      new UserApprovalService(jwt).setApproval(authorization, {
-        id: target.id,
-        approved: false,
-      }),
+      new UserApprovalService(new AccessTokenVerifier(jwt)).setApproval(
+        authorization,
+        {
+          id: target.id,
+          approved: false,
+        },
+      ),
     ).resolves.toMatchObject({ id: target.id, approved: false });
     expect(readEnvFile).not.toHaveBeenCalled();
   });
@@ -100,7 +116,10 @@ describe('UserApprovalService', () => {
         `APPROVAL_OPERATOR_IDS=${operators.join(',')}\n`,
       );
       await expect(
-        new UserApprovalService(jwt).setApproval(authorization, {}),
+        new UserApprovalService(new AccessTokenVerifier(jwt)).setApproval(
+          authorization,
+          {},
+        ),
       ).rejects.toMatchObject({ status: 503 });
       expect(readEnvFile).not.toHaveBeenCalled();
       expect(transaction).not.toHaveBeenCalled();
@@ -117,7 +136,10 @@ describe('UserApprovalService', () => {
       readEnvFile.mockReturnValue(file);
 
       await expect(
-        new UserApprovalService(jwt).setApproval(authorization, {}),
+        new UserApprovalService(new AccessTokenVerifier(jwt)).setApproval(
+          authorization,
+          {},
+        ),
       ).rejects.toMatchObject({ status: 503 });
       expect(transaction).not.toHaveBeenCalled();
     },
@@ -132,7 +154,10 @@ describe('UserApprovalService', () => {
       });
 
       await expect(
-        new UserApprovalService(jwt).setApproval(authorization, {}),
+        new UserApprovalService(new AccessTokenVerifier(jwt)).setApproval(
+          authorization,
+          {},
+        ),
       ).rejects.toMatchObject({ status: 503 });
       expect(transaction).not.toHaveBeenCalled();
     },
@@ -149,9 +174,17 @@ describe('UserApprovalService', () => {
 
   it('revalida al actor cuando se reintenta la transacción', async () => {
     findUser
-      .mockResolvedValueOnce({ approved: true })
-      .mockResolvedValueOnce(target)
-      .mockResolvedValueOnce({ approved: false });
+      .mockResolvedValueOnce({
+        id: operators[0],
+        approved: true,
+        tokenVersion: 0,
+      })
+      .mockResolvedValueOnce({ ...target, tokenVersion: 0 })
+      .mockResolvedValueOnce({
+        id: operators[0],
+        approved: false,
+        tokenVersion: 1,
+      });
     updateUser.mockRejectedValueOnce({ code: 'P2034' });
 
     await expect(
@@ -174,10 +207,70 @@ describe('UserApprovalService', () => {
     expect(audit).not.toHaveBeenCalled();
   });
 
+  it.each([
+    { approved: true, tokenVersion: 2_147_483_647 },
+    { approved: false, tokenVersion: -1 },
+  ])(
+    'rechaza un destino incoherente sin escritura ni auditoría de éxito',
+    async (state) => {
+      findUser
+        .mockResolvedValueOnce({
+          id: operators[0],
+          approved: true,
+          tokenVersion: 0,
+        })
+        .mockResolvedValueOnce({ ...target, ...state });
+      await expect(
+        service.setApproval(authorization, { id: target.id, approved: true }),
+      ).rejects.toMatchObject({
+        status: 500,
+        message: 'Ocurrió un error interno.',
+      });
+      expect(updateUser).not.toHaveBeenCalled();
+      expect(audit).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['revocación', 'expiración'])(
+    'detiene el reintento por %s antes de escribir',
+    async (reason) => {
+      findUser
+        .mockResolvedValueOnce({
+          id: operators[0],
+          approved: true,
+          tokenVersion: 0,
+        })
+        .mockResolvedValueOnce({ ...target, tokenVersion: 0 })
+        .mockResolvedValueOnce({
+          approved: true,
+          id: operators[0],
+          tokenVersion: reason === 'revocación' ? 1 : 0,
+        });
+      updateUser.mockImplementationOnce(() => {
+        if (reason === 'expiración') {
+          const later = Date.now() + 3_601_000;
+          vi.spyOn(Date, 'now').mockReturnValue(later);
+        }
+        throw { code: 'P2034' };
+      });
+      await expect(
+        service.setApproval(authorization, { id: target.id, approved: true }),
+      ).rejects.toMatchObject({ status: 401 });
+      expect(transaction).toHaveBeenCalledTimes(2);
+      expect(findUser).toHaveBeenCalledTimes(reason === 'expiración' ? 2 : 3);
+      expect(updateUser).toHaveBeenCalledTimes(1);
+      expect(audit).not.toHaveBeenCalled();
+    },
+  );
+
   it('mantiene updatedAt y evita escribir al repetir el mismo estado', async () => {
     findUser
-      .mockResolvedValueOnce({ approved: true })
-      .mockResolvedValueOnce(target);
+      .mockResolvedValueOnce({
+        id: operators[0],
+        approved: true,
+        tokenVersion: 0,
+      })
+      .mockResolvedValueOnce({ ...target, tokenVersion: 0 });
     await expect(
       service.setApproval(authorization, { id: target.id, approved: false }),
     ).resolves.toEqual({

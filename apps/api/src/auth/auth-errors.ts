@@ -28,6 +28,8 @@ const publicErrors = {
   ],
   tokenRequired: [HttpStatus.UNAUTHORIZED, 'Se requiere un token de acceso.'],
   invalidToken: [HttpStatus.UNAUTHORIZED, 'Token de acceso inválido.'],
+  accessForbidden: [HttpStatus.FORBIDDEN, 'Acceso denegado.'],
+  terminalAccount: [HttpStatus.CONFLICT, 'La cuenta no puede rehabilitarse.'],
   invalidOrExpiredToken: [
     HttpStatus.UNAUTHORIZED,
     'Token de acceso inválido o vencido.',

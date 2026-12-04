@@ -88,7 +88,7 @@ La instalación limpia aplica la migración inicial y la de `User.tokenVersion` 
 
 El ensayo histórico arranca otro PostgreSQL con `startApprovalPostgresFromF1A()`. El fixture copia la migración inicial y el lock de proveedor byte por byte a un directorio exclusivo. La configuración temporal lee la URL del entorno verificado y se retira al terminar el primer despliegue. La prueba comprueba que aún falta la columna, prepara cuentas y relaciones F1-A y aplica la cadena canónica. Verifica que la segunda migración conserva las filas y el registro inicial, que las cuentas anteriores y las nuevas tienen versión cero y que repetir el despliegue conserva datos e historial.
 
-`User.tokenVersion` es un entero interno de 32 bits con signo, obligatorio y con valor predeterminado cero. En F1-B3 el bloqueo y la rehabilitación conservan su valor. El tipo admite negativos y tiene un máximo de 2.147.483.647. Antes de implementar la revocación en F1-B4 se debe ratificar cómo rechazar valores inválidos y tratar el agotamiento del contador sin reiniciarlo ni permitir desbordamientos que reactiven sesiones.
+`User.tokenVersion` es un entero obligatorio con valor predeterminado cero. Las versiones ordinarias van de 0 a 2.147.483.646. Bloquear desde el máximo deja la cuenta bloqueada con 2.147.483.647, reservado como estado terminal. El flujo ordinario rechaza su rehabilitación con 409. La API cierra el acceso ante una versión persistida inválida o una cuenta terminal aprobada. Queda pendiente evaluar una restricción equivalente en PostgreSQL para proteger también las escrituras externas.
 
 ### Repetir el recorrido en Postman
 
@@ -105,13 +105,17 @@ El ensayo histórico arranca otro PostgreSQL con `startApprovalPostgresFromF1A()
    }
    ```
 
-2. Importa [la colección F1-A5](../../docs/postman/framelogic-auth.postman_collection.json). En un entorno local de Postman define `baseUrl` con la URL temporal que imprime el comando y `operatorPassword` con la contraseña ficticia. El operador predeterminado es `operator-a@example.test`. Para repetir con otro operador, cambia `operatorEmail` a `operator-b@example.test` o `operator-c@example.test`.
+2. Importa [la colección de autenticación](../../docs/postman/framelogic-auth.postman_collection.json). En un entorno local de Postman define `baseUrl` con la URL temporal que imprime el comando y `operatorPassword` con la contraseña ficticia. El operador predeterminado es `operator-a@example.test`. Para repetir con otro operador, cambia `operatorEmail` a `operator-b@example.test` o `operator-c@example.test`. El Runner utiliza un segundo operador del fixture para verificar bloqueo, rehabilitación, rechazo del token anterior y aceptación del nuevo.
 3. Ejecuta la colección completa en orden en el **Collection Runner**. Desactiva **Persist responses for a session** y activa **Turn off logs during run**. La primera solicitud comprueba el marcador de la API desechable antes de enviar credenciales o registrar la cuenta. El Runner genera un correo nuevo por ejecución y mantiene el ID y el JWT del operador en variables temporales. Comparte únicamente estados y conteos de pruebas.
 4. Termina el proceso de la API temporal con **Ctrl+C**. Comprueba que su contenedor desapareció con `docker ps -a --filter name=framelogic-approval-test-`. Si una interrupción forzada deja el contenedor, ejecuta `docker stop` con el nombre exacto que imprimió el proceso. Esto retira solo ese contenedor de pruebas. Elimina del entorno local de Postman la contraseña ficticia cuando termines.
 
 ### Comportamiento actual del bloqueo
 
-El bloqueo impide iniciar sesión. Un JWT ya emitido conserva su firma y su expiración. La ruta administrativa comprueba el valor actual de `approved` en cada intento y rechaza a un operador bloqueado aunque el JWT siga vigente. Si el operador se rehabilita, un token suyo todavía vigente puede volver a superar esa comprobación. La política definitiva para estos JWT en las rutas protegidas queda pendiente del acuerdo de F1-B con Miguel.
+El login firma `sub`, `tokenVersion`, `iat` y `exp` con HS256 durante 86.400 segundos. Los objetos públicos de usuario conservan sus campos habituales. La transición de aprobado a bloqueado incrementa el contador en la misma escritura que cambia la aprobación. Rehabilitar conserva la versión. Repetir el estado actual conserva también `updatedAt`.
+
+`AccessTokenVerifier.verify` valida el Bearer, la firma, el algoritmo, la expiración y los claims. `assertCurrent` comprueba la vigencia y el estado de la cuenta leído por el llamador. En administración, cada intento Serializable comprueba la lista de operadores de la instancia y vuelve a leer aprobación y versión del actor dentro de la transacción. La configuración administrativa inválida mantiene prioridad (503). Un JWT ausente, inválido, vencido o sin versión recibe 401. Un operador inexistente, ajeno a la lista o bloqueado recibe 403 con un token válido. Tras la rehabilitación, una sesión revocada recibe 401 y se requiere un nuevo login. El cuerpo de aprobación se valida después de autorizar al actor. Los fallos internos reciben un error saneado.
+
+Para integrar esta política hay que aplicar primero la migración F1-B3 y coordinar la activación de todos los emisores y verificadores. Los JWT anteriores carecen de versión y requieren volver a iniciar sesión. Una instancia antigua todavía podría aceptar sesiones revocadas. Cualquier reversión posterior a la activación debe conservar la verificación y los contadores persistidos, sin reiniciarlos ni restaurar versiones anteriores que vuelvan a admitir JWT revocados.
 
 ## Deployment
 

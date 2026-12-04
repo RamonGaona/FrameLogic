@@ -1,5 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { JsonWebTokenError, JwtService } from '@nestjs/jwt';
+import {
+  AccessTokenVerifier,
+  assertSessionIntegrity,
+  terminalVersion,
+} from './access-token-verifier.js';
 import {
   setUserApprovalSchema,
   type SetUserApprovalResponse,
@@ -22,7 +26,7 @@ export class UserApprovalService {
   private readonly logger = new Logger(UserApprovalService.name);
   private readonly operatorIds = readOperatorIds();
 
-  constructor(private readonly jwt: JwtService) {}
+  constructor(private readonly verifier: AccessTokenVerifier) {}
 
   async setApproval(
     authorization: string | undefined,
@@ -33,27 +37,19 @@ export class UserApprovalService {
       throw authError('approvalUnavailable');
     }
 
-    const token = await this.verifyToken(authorization);
-    if (!operatorIds.has(token.sub)) {
-      throw authError('approvalForbidden');
-    }
-
+    const token = await this.verifier.verify(authorization);
     for (let attempt = 1; ; attempt++) {
+      if (!operatorIds.has(token.sub)) throw authError('approvalForbidden');
       try {
         const user = await prisma.$transaction(
           async (tx) => {
-            if (token.exp <= Date.now() / 1000) {
-              throw authError('expiredToken');
-            }
-
             // La autorización se vuelve a comprobar en cada intento, dentro de la transacción.
+            this.verifier.assertUnexpired(token);
             const operator = await tx.user.findUnique({
               where: { id: token.sub },
-              select: { approved: true },
+              select: { id: true, approved: true, tokenVersion: true },
             });
-            if (!operator?.approved) {
-              throw authError('approvalForbidden');
-            }
+            this.verifier.assertCurrent(token, operator, 'operator');
 
             const { id, approved } = validateAuthBody(
               setUserApprovalSchema,
@@ -66,18 +62,23 @@ export class UserApprovalService {
 
             const target = await tx.user.findUnique({
               where: { id },
-              select: publicUserFields,
+              select: { ...publicUserFields, tokenVersion: true },
             });
             if (!target) {
               throw authError('accountNotFound');
             }
+            assertSessionIntegrity(target);
+            if (approved && target.tokenVersion === terminalVersion)
+              throw authError('terminalAccount');
             if (target.approved === approved) {
               return target;
             }
 
             return tx.user.update({
               where: { id },
-              data: { approved },
+              data: approved
+                ? { approved }
+                : { approved, tokenVersion: { increment: 1 } },
               select: publicUserFields,
             });
           },
@@ -91,7 +92,13 @@ export class UserApprovalService {
           approved: user.approved,
           outcome: 'success',
         });
-        return { ...user, updatedAt: user.updatedAt.toISOString() };
+        return {
+          id: user.id,
+          name: user.name,
+          email: user.email,
+          approved: user.approved,
+          updatedAt: user.updatedAt.toISOString(),
+        };
       } catch (error) {
         const code =
           typeof error === 'object' && error !== null && 'code' in error
@@ -108,36 +115,6 @@ export class UserApprovalService {
         }
       }
     }
-  }
-
-  private async verifyToken(authorization: string | undefined) {
-    const bearer = /^Bearer +([^\s,]+)$/i.exec(authorization ?? '');
-    if (!bearer) {
-      throw authError('tokenRequired');
-    }
-
-    const payload = await this.jwt
-      .verifyAsync<Record<string, unknown>>(bearer[1], {
-        algorithms: ['HS256'],
-      })
-      .catch((error: unknown) => {
-        if (error instanceof JsonWebTokenError) {
-          throw authError('invalidOrExpiredToken');
-        }
-        throw error;
-      });
-
-    const sub = payload?.sub;
-    const exp = payload?.exp;
-    if (
-      typeof sub !== 'string' ||
-      !sub.trim() ||
-      typeof exp !== 'number' ||
-      !Number.isFinite(exp)
-    ) {
-      throw authError('invalidToken');
-    }
-    return { sub, exp };
   }
 }
 

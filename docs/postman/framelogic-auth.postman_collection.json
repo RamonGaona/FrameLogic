@@ -1,7 +1,7 @@
 {
   "info": {
-    "name": "FrameLogic — F1-A5 Autenticación",
-    "description": "Flujo de registro, aprobación, login y bloqueo. Ejecutar en orden con el Runner sobre la API temporal de pruebas. La comprobación inicial requiere el marcador del entorno desechable.",
+    "name": "FrameLogic — Autenticación y revocación de sesiones",
+    "description": "Registro, aprobación y revocación en la API temporal. Ejecutar en orden con Collection Runner y el marcador del fixture.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -32,13 +32,14 @@
           "",
           "if (!/^http:\\/\\/127\\.0\\.0\\.1:\\d+$/.test(baseUrl)) {",
           "  stop('Se requiere la URL temporal de loopback');",
-          "} else if (!isFixtureCheck && pm.variables.get('fixtureVerified') !== '1') {",
+          "} else if (!isFixtureCheck && (pm.variables.get('fixtureVerified') !== '1' || pm.variables.get('fixtureUrl') !== baseUrl)) {",
           "  stop('Primero debe verificarse el entorno desechable');",
-          "} else if (pm.info.requestName === 'Autenticar operador ficticio') {",
+          "} else if (['Autenticar operador ficticio', 'Autenticar segundo operador', 'Renovar sesión del segundo operador'].includes(pm.info.requestName)) {",
           "  const password = pm.environment.get('operatorPassword');",
           "  if (!password) {",
           "    stop('Se requiere la contraseña ficticia en el entorno local');",
           "  } else {",
+          "    pm.variables.set('peerEmail', pm.variables.get('operatorEmail') === 'operator-b@example.test' ? 'operator-c@example.test' : 'operator-b@example.test');",
           "    pm.variables.set('operatorPasswordJson', JSON.stringify(password));",
           "  }",
           "} else if (pm.info.requestName === 'Registrar cuenta pendiente') {",
@@ -86,7 +87,14 @@
           "  \"Rechazar login bloqueado\": [",
           "    401,",
           "    \"blocked\"",
-          "  ]",
+          "  ],",
+          "  \"Autenticar segundo operador\": [200, \"peer\"],",
+          "  \"Bloquear segundo operador\": [200, \"blockPeer\"],",
+          "  \"Denegar sesión durante bloqueo\": [403, \"forbidden\"],",
+          "  \"Rehabilitar segundo operador\": [200, \"restorePeer\"],",
+          "  \"Denegar sesión revocada tras rehabilitar\": [401, \"revoked\"],",
+          "  \"Renovar sesión del segundo operador\": [200, \"fresh\"],",
+          "  \"Aceptar sesión renovada\": [200, \"accepted\"]",
           "};",
           "const [status, kind] = steps[pm.info.requestName];",
           "",
@@ -99,6 +107,17 @@
           "  exactKeys(body.user, ['id', 'email', 'name', 'approved']);",
           "  pm.expect(body.user.approved).to.equal(true);",
           "  pm.expect(typeof body.accessToken === 'string' && body.accessToken.length > 0).to.equal(true);",
+          "  const parts = body.accessToken.split('.');",
+          "  pm.expect(parts.length).to.equal(3);",
+          "  const Buffer = require('buffer').Buffer;",
+          "  const header = JSON.parse(Buffer.from(parts[0], 'base64').toString('utf8'));",
+          "  const claims = JSON.parse(Buffer.from(parts[1], 'base64').toString('utf8'));",
+          "  pm.expect(header.alg).to.equal('HS256');",
+          "  exactKeys(claims, ['sub', 'iat', 'exp', 'tokenVersion']);",
+          "  pm.expect(claims.sub).to.equal(body.user.id);",
+          "  pm.expect(claims.exp - claims.iat).to.equal(86400);",
+          "  pm.expect(Number.isInteger(claims.tokenVersion) && claims.tokenVersion >= 0 && claims.tokenVersion < 2147483647).to.equal(true);",
+          "  return claims;",
           "}",
           "",
           "pm.test('Estado HTTP y respuesta del paso', () => {",
@@ -111,12 +130,42 @@
           "        pm.expect(pm.response.headers.get('X-FrameLogic-Test-Instance')).to.equal('approval-postgres');",
           "        pm.expect(body).to.deep.equal({ status: 'ok', database: 'ok' });",
           "        pm.variables.set('fixtureVerified', '1');",
+          "        pm.variables.set('fixtureUrl', pm.variables.get('baseUrl'));",
           "        break;",
           "      case 'operator':",
           "        checkLogin(body);",
           "        pm.expect(body.user.email).to.equal(pm.variables.get('operatorEmail'));",
           "        pm.variables.set('operatorToken', body.accessToken);",
           "        pm.variables.unset('operatorPasswordJson');",
+          "        break;",
+          "      case 'peer':",
+          "      case 'fresh': {",
+          "        const claims = checkLogin(body);",
+          "        pm.expect(body.user.email).to.equal(pm.variables.get('peerEmail'));",
+          "        if (kind === 'peer') {",
+          "          pm.variables.set('peerId', body.user.id);",
+          "          pm.variables.set('peerVersion', claims.tokenVersion);",
+          "          pm.variables.set('oldPeerToken', body.accessToken);",
+          "        } else {",
+          "          pm.expect(body.user.id).to.equal(pm.variables.get('peerId'));",
+          "          pm.expect(claims.tokenVersion).to.equal(Number(pm.variables.get('peerVersion')) + 1);",
+          "          pm.variables.set('freshPeerToken', body.accessToken);",
+          "        }",
+          "        pm.variables.unset('operatorPasswordJson');",
+          "        break;",
+          "      }",
+          "      case 'blockPeer':",
+          "      case 'restorePeer':",
+          "      case 'accepted':",
+          "        exactKeys(body, ['id', 'name', 'email', 'approved', 'updatedAt']);",
+          "        pm.expect(body.id).to.equal(pm.variables.get('peerId'));",
+          "        pm.expect(body.approved).to.equal(kind !== 'blockPeer');",
+          "        break;",
+          "      case 'forbidden':",
+          "        pm.expect(body).to.deep.equal({ message: 'No tiene permiso para administrar cuentas.' });",
+          "        break;",
+          "      case 'revoked':",
+          "        pm.expect(body).to.deep.equal({ message: 'Token de acceso inválido.' });",
           "        break;",
           "      case 'register':",
           "        exactKeys(body, ['id', 'name', 'email', 'approved', 'createdAt']);",
@@ -136,27 +185,20 @@
           "        pm.expect(body.approved).to.equal(kind === 'approve');",
           "        break;",
           "      case 'login': {",
-          "        checkLogin(body);",
+          "        const claims = checkLogin(body);",
           "        const id = pm.variables.get('testUserId');",
           "        pm.expect(body.user.id).to.equal(id);",
-          "        const parts = body.accessToken.split('.');",
-          "        pm.expect(parts.length).to.equal(3);",
-          "        const Buffer = require('buffer').Buffer;",
-          "        const header = JSON.parse(Buffer.from(parts[0], 'base64').toString('utf8'));",
-          "        const claims = JSON.parse(Buffer.from(parts[1], 'base64').toString('utf8'));",
-          "        pm.expect(header.alg).to.equal('HS256');",
-          "        exactKeys(claims, ['sub', 'iat', 'exp']);",
-          "        pm.expect(claims.sub).to.equal(id);",
-          "        pm.expect(claims.exp - claims.iat).to.equal(86400);",
+          "        pm.expect(claims.tokenVersion).to.equal(0);",
           "        break;",
           "      }",
           "    }",
           "  } catch (error) {",
           "    pm.execution.setNextRequest(null);",
+          "    pm.variables.unset('fixtureVerified');",
           "    throw error;",
           "  } finally {",
-          "    if (kind === 'blocked') {",
-          "      for (const key of ['fixtureVerified', 'operatorToken', 'testUserId', 'testEmail', 'testPassword']) {",
+          "    if (kind === 'accepted' || !pm.variables.get('fixtureVerified')) {",
+          "      for (const key of ['fixtureVerified', 'fixtureUrl', 'peerId', 'peerEmail', 'peerVersion', 'oldPeerToken', 'freshPeerToken', 'operatorPasswordJson', 'operatorToken', 'testUserId', 'testEmail', 'testPassword']) {",
           "        pm.variables.unset(key);",
           "      }",
           "    }",
@@ -402,6 +444,251 @@
           "raw": "{{baseUrl}}/auth/login",
           "host": ["{{baseUrl}}"],
           "path": ["auth", "login"]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Autenticar segundo operador",
+      "request": {
+        "method": "POST",
+        "auth": {
+          "type": "noauth"
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"{{peerEmail}}\",\n  \"password\": {{operatorPasswordJson}}\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{baseUrl}}/auth/login",
+          "host": ["{{baseUrl}}"],
+          "path": ["auth", "login"]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Bloquear segundo operador",
+      "request": {
+        "method": "PATCH",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{operatorToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"id\": \"{{peerId}}\",\n  \"approved\": false\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{baseUrl}}/internal/users/approval",
+          "host": ["{{baseUrl}}"],
+          "path": ["internal", "users", "approval"]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Denegar sesión durante bloqueo",
+      "request": {
+        "method": "PATCH",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{oldPeerToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"id\": \"{{peerId}}\",\n  \"approved\": true\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{baseUrl}}/internal/users/approval",
+          "host": ["{{baseUrl}}"],
+          "path": ["internal", "users", "approval"]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Rehabilitar segundo operador",
+      "request": {
+        "method": "PATCH",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{operatorToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"id\": \"{{peerId}}\",\n  \"approved\": true\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{baseUrl}}/internal/users/approval",
+          "host": ["{{baseUrl}}"],
+          "path": ["internal", "users", "approval"]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Denegar sesión revocada tras rehabilitar",
+      "request": {
+        "method": "PATCH",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{oldPeerToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"id\": \"{{peerId}}\",\n  \"approved\": true\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{baseUrl}}/internal/users/approval",
+          "host": ["{{baseUrl}}"],
+          "path": ["internal", "users", "approval"]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Renovar sesión del segundo operador",
+      "request": {
+        "method": "POST",
+        "auth": {
+          "type": "noauth"
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"{{peerEmail}}\",\n  \"password\": {{operatorPasswordJson}}\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{baseUrl}}/auth/login",
+          "host": ["{{baseUrl}}"],
+          "path": ["auth", "login"]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Aceptar sesión renovada",
+      "request": {
+        "method": "PATCH",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{freshPeerToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"id\": \"{{peerId}}\",\n  \"approved\": true\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{baseUrl}}/internal/users/approval",
+          "host": ["{{baseUrl}}"],
+          "path": ["internal", "users", "approval"]
         }
       },
       "response": []

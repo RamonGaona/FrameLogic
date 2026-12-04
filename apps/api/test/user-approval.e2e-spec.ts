@@ -41,11 +41,13 @@ describe('PATCH /internal/users/approval', () => {
       email: string;
       name: string;
       approved: boolean;
+      tokenVersion: number;
       updatedAt: Date;
     }
   >;
 
-  const tokenFor = (id: string) => jwt.sign({ sub: id }, { expiresIn: '1h' });
+  const tokenFor = (id: string) =>
+    jwt.sign({ sub: id, tokenVersion: 0 }, { expiresIn: '1h' });
 
   beforeAll(async () => {
     vi.stubEnv('APPROVAL_OPERATOR_IDS', operators.join(','));
@@ -74,6 +76,7 @@ describe('PATCH /internal/users/approval', () => {
           name: id,
           email: `${id}@example.test`,
           approved: true,
+          tokenVersion: 0,
           updatedAt,
         },
       ]),
@@ -91,9 +94,15 @@ describe('PATCH /internal/users/approval', () => {
         data,
       }: {
         where: { id: string };
-        data: { approved: boolean };
+        data: { approved: boolean; tokenVersion?: { increment: number } };
       }) => {
-        const updated = { ...users.get(where.id)!, approved: data.approved };
+        const previous = users.get(where.id)!;
+        const updated = {
+          ...previous,
+          approved: data.approved,
+          tokenVersion:
+            previous.tokenVersion + (data.tokenVersion?.increment ?? 0),
+        };
         users.set(where.id, updated);
         return updated;
       },
@@ -101,15 +110,15 @@ describe('PATCH /internal/users/approval', () => {
   });
 
   it('rechaza tokens ausentes, mal firmados, vencidos, de otro algoritmo o sin claims obligatorios', async () => {
-    const subject = { sub: operators[0] };
+    const subject = { sub: operators[0], tokenVersion: 0 };
     const otherSigner = new JwtService({ secret: randomBytes(32) });
     const invalid = [
       otherSigner.sign(subject, { expiresIn: '1h' }),
       jwt.sign(subject, { expiresIn: -60 }),
       jwt.sign(subject, { expiresIn: '1h', algorithm: 'HS384' }),
       jwt.sign(subject),
-      jwt.sign({ sub: '' }, { expiresIn: '1h' }),
-      jwt.sign({}, { expiresIn: '1h' }),
+      jwt.sign({ sub: '', tokenVersion: 0 }, { expiresIn: '1h' }),
+      jwt.sign({ tokenVersion: 0 }, { expiresIn: '1h' }),
     ];
     const body = { id: ordinaryId, approved: false };
     await http
@@ -260,7 +269,10 @@ describe('PATCH /internal/users/approval', () => {
       true,
     );
     expect(blocked.body).toEqual({
-      ...users.get(ordinaryId),
+      id: ordinaryId,
+      name: ordinaryId,
+      email: ordinaryId + '@example.test',
+      approved: false,
       updatedAt: updatedAt.toISOString(),
     });
     expect(blocked.body.approved).toBe(false);

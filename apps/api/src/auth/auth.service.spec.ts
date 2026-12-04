@@ -96,36 +96,75 @@ describe('AuthService.login', () => {
     });
   });
 
-  it('normaliza el correo y emite un JWT válido por 24 horas para una cuenta aprobada', async () => {
-    findUser.mockResolvedValueOnce({ ...pendingUser, approved: true });
+  it.each([
+    [true, -1, 500],
+    [false, -1, 500],
+    [true, 2_147_483_647, 500],
+    [false, 2_147_483_647, 401],
+  ] as const)(
+    'impide emitir con approved=%s y versión %i',
+    async (approved, tokenVersion, status) => {
+      findUser.mockResolvedValueOnce({
+        ...pendingUser,
+        approved,
+        tokenVersion,
+      });
+      const sign = vi.spyOn(jwtService, 'signAsync');
+      try {
+        await expect(
+          authService.login({ email: publicUser.email, password }),
+        ).rejects.toMatchObject({ status });
+        expect(sign).not.toHaveBeenCalled();
+      } finally {
+        sign.mockRestore();
+      }
+    },
+  );
 
-    const result = await authService.login({
-      email: ' LOGIN@EXAMPLE.TEST ',
-      password,
-    });
+  it.each([0, 7])(
+    'normaliza el correo y emite un JWT válido por 24 horas con versión %i',
+    async (tokenVersion) => {
+      findUser.mockResolvedValueOnce({
+        ...pendingUser,
+        approved: true,
+        tokenVersion,
+      });
 
-    expect(findUser).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { email: publicUser.email },
-      }),
-    );
-    expect(loginResponseSchema.safeParse(result).success).toBe(true);
-    expect(Object.keys(result).sort()).toEqual(['accessToken', 'user']);
-    expect(Object.keys(result.user).sort()).toEqual([
-      'approved',
-      'email',
-      'id',
-      'name',
-    ]);
-    expect(result.user).toEqual({ ...publicUser, approved: true });
+      const result = await authService.login({
+        email: ' LOGIN@EXAMPLE.TEST ',
+        password,
+      });
 
-    const payload = await jwtService.verifyAsync<{
-      sub: string;
-      iat: number;
-      exp: number;
-    }>(result.accessToken, { algorithms: ['HS256'] });
-    expect(Object.keys(payload).sort()).toEqual(['exp', 'iat', 'sub']);
-    expect(payload.sub).toBe(publicUser.id);
-    expect(payload.exp - payload.iat).toBe(86_400);
-  });
+      expect(findUser).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { email: publicUser.email },
+        }),
+      );
+      expect(loginResponseSchema.safeParse(result).success).toBe(true);
+      expect(Object.keys(result).sort()).toEqual(['accessToken', 'user']);
+      expect(Object.keys(result.user).sort()).toEqual([
+        'approved',
+        'email',
+        'id',
+        'name',
+      ]);
+      expect(result.user).toEqual({ ...publicUser, approved: true });
+
+      const payload = await jwtService.verifyAsync<{
+        sub: string;
+        tokenVersion: number;
+        iat: number;
+        exp: number;
+      }>(result.accessToken, { algorithms: ['HS256'] });
+      expect(Object.keys(payload).sort()).toEqual([
+        'exp',
+        'iat',
+        'sub',
+        'tokenVersion',
+      ]);
+      expect(payload.tokenVersion).toBe(tokenVersion);
+      expect(payload.sub).toBe(publicUser.id);
+      expect(payload.exp - payload.iat).toBe(86_400);
+    },
+  );
 });

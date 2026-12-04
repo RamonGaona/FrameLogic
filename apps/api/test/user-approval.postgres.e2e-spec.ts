@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { readdirSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
+import * as bcrypt from 'bcrypt';
 import type { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
@@ -175,18 +176,18 @@ describe.skipIf(process.env.APPROVAL_POSTGRES_TEST !== '1')(
 
       const denied = { message: 'La cuenta no está aprobada.' };
       await login(email).expect(401, denied);
-      await checkApproval(first, true);
+      await checkApproval(first, true, 0);
       const { body: loginBody } = await login(email).expect(200);
       const session = await verifyLogin(loginBody, id);
       expect(session.user).toEqual({ id, name, email, approved: true });
       await approval(session.accessToken, id, true).expect(403, {
         message: 'No tiene permiso para administrar cuentas.',
       });
-      await checkApproval(second, false);
+      await checkApproval(second, false, 1);
       await login(email).expect(401, denied);
 
-      await checkApproval(third, true);
-      await checkApproval(third, false);
+      await checkApproval(third, true, 1);
+      await checkApproval(third, false, 2);
 
       const after = await prisma!.user.findUniqueOrThrow({ where: { id } });
       expect(after.approved).toBe(false);
@@ -194,7 +195,11 @@ describe.skipIf(process.env.APPROVAL_POSTGRES_TEST !== '1')(
       expect(after.email).toBe(before.email);
       expect(after.password === before.password).toBe(true);
 
-      async function checkApproval(token: string, approved: boolean) {
+      async function checkApproval(
+        token: string,
+        approved: boolean,
+        version: number,
+      ) {
         const { body } = await approval(token, id, approved).expect(200);
         const result = verifyBody(setUserApprovalResponseSchema, body, [
           'id',
@@ -209,7 +214,7 @@ describe.skipIf(process.env.APPROVAL_POSTGRES_TEST !== '1')(
           select: { approved: true, tokenVersion: true },
         });
         expect(stored.approved).toBe(approved);
-        expect(stored.tokenVersion).toBe(0);
+        expect(stored.tokenVersion).toBe(version);
       }
 
       async function verifyLogin(body: unknown, subject: string) {
@@ -229,7 +234,12 @@ describe.skipIf(process.env.APPROVAL_POSTGRES_TEST !== '1')(
           iat: number;
           exp: number;
         }>(session.accessToken, { algorithms: ['HS256'] });
-        expect(Object.keys(claims).sort()).toEqual(['exp', 'iat', 'sub']);
+        expect(Object.keys(claims).sort()).toEqual([
+          'exp',
+          'iat',
+          'sub',
+          'tokenVersion',
+        ]);
         expect(claims.sub).toBe(subject);
         expect(claims.exp - claims.iat).toBe(86_400);
         return session;
@@ -238,6 +248,13 @@ describe.skipIf(process.env.APPROVAL_POSTGRES_TEST !== '1')(
 
     it('preserva un operador activo ante bloqueos cruzados concurrentes', async () => {
       const [first, second, third] = operators;
+      const states = () =>
+        prisma!.user.findMany({
+          where: { id: { in: [...operators] } },
+          orderBy: { id: 'asc' },
+          select: { id: true, approved: true, tokenVersion: true },
+        });
+      const previous = await states();
       const [firstLogin, secondLogin] = await Promise.all([
         login(operatorEmail(first)).expect(200),
         login(operatorEmail(second)).expect(200),
@@ -278,6 +295,11 @@ describe.skipIf(process.env.APPROVAL_POSTGRES_TEST !== '1')(
         select: { id: true },
       });
       expect(active).toHaveLength(1);
+      for (const [i, state] of (await states()).entries()) {
+        expect(state.tokenVersion).toBe(
+          previous[i].tokenVersion + (state.approved ? 0 : 1),
+        );
+      }
       const survivor = active[0].id;
       await approval(
         survivor === first ? secondToken : firstToken,
@@ -285,6 +307,91 @@ describe.skipIf(process.env.APPROVAL_POSTGRES_TEST !== '1')(
         false,
       ).expect(403);
     }, 15_000);
+
+    it('revoca todas las sesiones durante dos ciclos y serializa dos bloqueos del mismo operador', async () => {
+      const [actor, target] = operators;
+      const loginAs = async (id: string) =>
+        (await login(operatorEmail(id)).expect(200)).body.accessToken as string;
+      const admin = await loginAs(actor);
+      const first = await loginAs(target);
+      const issued = (await jwt.verifyAsync<{ iat: number }>(first)).iat;
+      await waitFor(
+        () => Math.floor(Date.now() / 1000) > issued,
+        2_000,
+        'No avanzó el reloj de emisión',
+      );
+      const second = await loginAs(target);
+      expect(first !== second).toBe(true);
+      const state = () =>
+        prisma!.user.findUniqueOrThrow({
+          where: { id: target },
+          select: { approved: true, tokenVersion: true, updatedAt: true },
+        });
+      const initial = await state();
+      const use = (token: string) => approval(token, target, true);
+      await use(first).expect(200);
+      await use(second).expect(200);
+      expect(await state()).toEqual(initial);
+      const sessions = [first, second];
+      for (const increment of [1, 2]) {
+        const responses = await Promise.all([
+          approval(admin, target, false),
+          approval(admin, target, false),
+        ]);
+        expect(responses.map((r) => r.status)).toEqual([200, 200]);
+        expect(responses[0].body.updatedAt).toBe(responses[1].body.updatedAt);
+        const blocked = await state();
+        expect(blocked).toMatchObject({
+          approved: false,
+          tokenVersion: initial.tokenVersion + increment,
+        });
+        await approval(admin, target, false).expect(200);
+        expect(await state()).toEqual(blocked);
+        for (const token of sessions) await use(token).expect(403);
+        await approval(admin, target, true).expect(200);
+        const restored = await state();
+        expect(restored).toMatchObject({
+          approved: true,
+          tokenVersion: blocked.tokenVersion,
+        });
+        for (const token of sessions) await use(token).expect(401);
+        const fresh = await loginAs(target);
+        await use(fresh).expect(200);
+        expect(await state()).toEqual(restored);
+        sessions.push(fresh);
+      }
+    }, 20_000);
+
+    it('bloquea desde la versión máxima ordinaria y conserva el estado terminal ante reintentos', async () => {
+      const admin = (await login(operatorEmail(operators[0])).expect(200)).body
+        .accessToken;
+      const { id } = await prisma!.user.create({
+        data: {
+          name: 'Límite',
+          email: 'limite@example.test',
+          approved: true,
+          tokenVersion: 2_147_483_646,
+          password: await bcrypt.hash(password, 4),
+        },
+        select: { id: true },
+      });
+      await login('limite@example.test').expect(200);
+      const state = () =>
+        prisma!.user.findUniqueOrThrow({
+          where: { id },
+          select: { approved: true, tokenVersion: true, updatedAt: true },
+        });
+      await approval(admin, id, false).expect(200);
+      const terminal = await state();
+      expect(terminal).toMatchObject({
+        approved: false,
+        tokenVersion: 2_147_483_647,
+      });
+      await login('limite@example.test').expect(401);
+      await approval(admin, id, false).expect(200);
+      await approval(admin, id, true).expect(409);
+      expect(await state()).toEqual(terminal);
+    });
   },
 );
 

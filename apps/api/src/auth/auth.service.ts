@@ -8,6 +8,7 @@ import {
 } from '@framelogic/contracts';
 import { prisma } from '@framelogic/database';
 import { authError, validateAuthBody } from './auth-errors.js';
+import { assertSessionIntegrity } from './access-token-verifier.js';
 
 // Servicio de Acceso: registrar una cuenta nueva.
 // En orden: valida con el contrato del Día 7, cifra la contraseña con
@@ -66,6 +67,7 @@ export class AuthService {
         email: true,
         password: true,
         approved: true,
+        tokenVersion: true,
       },
     });
 
@@ -73,11 +75,15 @@ export class AuthService {
       throw authError('invalidCredentials');
     }
 
+    assertSessionIntegrity(user);
     if (!user.approved) {
       throw authError('unapprovedAccount');
     }
 
-    const accessToken = await this.jwtService.signAsync({ sub: user.id });
+    const accessToken = await this.jwtService.signAsync({
+      sub: user.id,
+      tokenVersion: user.tokenVersion,
+    });
 
     return {
       accessToken,
