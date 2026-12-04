@@ -39,6 +39,7 @@ describe('AuthService.login', () => {
       ...publicUser,
       password: await bcrypt.hash(password, 4),
       approved: false,
+      tokenVersion: 0,
       createdAt: new Date(),
       updatedAt: new Date(),
     };

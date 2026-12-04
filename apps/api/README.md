@@ -84,7 +84,11 @@ Si Docker pierde la respuesta de creación, el fixture busca el nombre exacto y 
 
 La verificación presupone que el host, el motor Docker local y los procesos con acceso a loopback son de confianza. Entre la comprobación del puerto y la conexión posterior de Prisma, otro proceso con control del host podría reasignar ese puerto. Antes de usar el fixture en un runner compartido con procesos no confiables, hay que reevaluar el aislamiento.
 
-Una prueba compara las carpetas de migración con el historial completo en `_prisma_migrations` y repite la aplicación sobre la misma base, comprobando que conserva el historial y las cuentas sembradas. En F1-B2 la cadena contiene una migración. La actualización con cuentas existentes entre dos migraciones reales corresponde a F1-B3. Los otros dos casos cubren el recorrido de registro, aprobación, login y bloqueo, los contratos HTTP, el JWT de 86.400 segundos y los bloqueos cruzados concurrentes.
+La instalación limpia aplica la migración inicial y la de `User.tokenVersion` sobre PostgreSQL vacío. La prueba contrasta el orden con `_prisma_migrations`, consulta el tipo, la nulabilidad y el default en el catálogo, y comprueba que una reaplicación conserva las cuentas, sus proyectos y archivos y el historial. Las pruebas HTTP cubren registro, aprobación, login, bloqueo y rehabilitación, el JWT de 86.400 segundos y los bloqueos cruzados concurrentes.
+
+El ensayo histórico arranca otro PostgreSQL con `startApprovalPostgresFromF1A()`. El fixture copia la migración inicial y el lock de proveedor byte por byte a un directorio exclusivo. La configuración temporal lee la URL del entorno verificado y se retira al terminar el primer despliegue. La prueba comprueba que aún falta la columna, prepara cuentas y relaciones F1-A y aplica la cadena canónica. Verifica que la segunda migración conserva las filas y el registro inicial, que las cuentas anteriores y las nuevas tienen versión cero y que repetir el despliegue conserva datos e historial.
+
+`User.tokenVersion` es un entero interno de 32 bits con signo, obligatorio y con valor predeterminado cero. En F1-B3 el bloqueo y la rehabilitación conservan su valor. El tipo admite negativos y tiene un máximo de 2.147.483.647. Antes de implementar la revocación en F1-B4 se debe ratificar cómo rechazar valores inválidos y tratar el agotamiento del contador sin reiniciarlo ni permitir desbordamientos que reactiven sesiones.
 
 ### Repetir el recorrido en Postman
 

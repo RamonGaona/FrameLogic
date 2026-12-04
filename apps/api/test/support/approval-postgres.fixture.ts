@@ -1,8 +1,16 @@
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { readFileSync, realpathSync } from 'node:fs';
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createRequire } from 'node:module';
-import { devNull } from 'node:os';
+import { devNull, tmpdir } from 'node:os';
 import { dirname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as bcrypt from 'bcrypt';
@@ -146,7 +154,63 @@ function localDockerEndpoint(env: NodeJS.ProcessEnv): string {
   return endpoint;
 }
 
-export async function startApprovalPostgres() {
+// La configuración temporal no importa paquetes ni escribe la URL en disco.
+function deployF1A(deploy: (config: string) => string): string {
+  const directory = mkdtempSync(resolve(tmpdir(), 'framelogic-approval-f1a-'));
+  let primary: unknown;
+  try {
+    const migrations = resolve(directory, 'migrations');
+    const initial = '20261022034349_init';
+    const config = resolve(directory, 'prisma.config.mjs');
+    try {
+      mkdirSync(resolve(migrations, initial), { recursive: true });
+      for (const file of ['migration_lock.toml', `${initial}/migration.sql`]) {
+        copyFileSync(
+          resolve(databaseDir, 'prisma/migrations', file),
+          resolve(migrations, file),
+        );
+      }
+      const schema = JSON.stringify(
+        resolve(databaseDir, 'prisma/schema.prisma'),
+      );
+      writeFileSync(
+        config,
+        `export default { schema: ${schema}, migrations: { path: "./migrations" }, datasource: { url: process.env.DATABASE_URL } };\n`,
+        { flag: 'wx' },
+      );
+    } catch {
+      throw new Error('Falló la preparación de la cadena histórica F1-A');
+    }
+    return deploy(config);
+  } catch (error) {
+    primary = error;
+    throw error;
+  } finally {
+    try {
+      rmSync(directory, { recursive: true, force: true, maxRetries: 2 });
+    } catch {
+      const cleanup = new Error(
+        `Revisar directorio temporal F1-A: ${directory}`,
+      );
+      if (primary instanceof Error)
+        throw new AggregateError(
+          [primary, cleanup],
+          `${primary.message}. ${cleanup.message}`,
+        );
+      throw cleanup;
+    }
+  }
+}
+
+export function startApprovalPostgres() {
+  return startPostgres(false);
+}
+
+export function startApprovalPostgresFromF1A() {
+  return startPostgres(true);
+}
+
+async function startPostgres(fromF1A: boolean) {
   const cli = localPrismaCli();
   const env = systemEnvironment();
   const endpoint = localDockerEndpoint(env);
@@ -279,11 +343,11 @@ export async function startApprovalPostgres() {
     return `postgresql://postgres:${password}@127.0.0.1:${port}/${database}`;
   }
 
-  function deployMigrations() {
+  function deployMigrations(config = 'prisma7.config.ts') {
     const url = verifiedUrl();
     run(
       process.execPath,
-      [cli, 'migrate', 'deploy', '--config', 'prisma7.config.ts'],
+      [cli, 'migrate', 'deploy', '--config', config],
       {
         ...env,
         DATABASE_URL: url,
@@ -355,7 +419,8 @@ export async function startApprovalPostgres() {
       'PostgreSQL de pruebas no inició',
     );
 
-    const fixture = { container, database, url: deployMigrations(), stop };
+    const url = fromF1A ? deployF1A(deployMigrations) : deployMigrations();
+    const fixture = { container, database, url, stop };
     repeatDeploy.set(fixture, deployMigrations);
     return fixture;
   } catch (primary) {

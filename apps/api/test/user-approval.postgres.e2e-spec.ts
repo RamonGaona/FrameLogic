@@ -88,23 +88,29 @@ describe.skipIf(process.env.APPROVAL_POSTGRES_TEST !== '1')(
         .filter((entry) => entry.isDirectory())
         .map((entry) => entry.name)
         .sort();
-      expect(expected.length).toBeGreaterThan(0);
+      expect(expected).toEqual([
+        '20261022034349_init',
+        '20261203000000_add_user_token_version',
+      ]);
       const history = () => prisma!.$queryRaw<
         {
           id: string;
           migration_name: string;
           checksum: string;
+          started_at: Date;
+          logs: string | null;
           finished_at: Date | null;
           rolled_back_at: Date | null;
           applied_steps_count: number;
         }[]
       >`
-        SELECT id, migration_name, checksum, finished_at, rolled_back_at, applied_steps_count
-        FROM "_prisma_migrations" ORDER BY migration_name
+        SELECT id, migration_name, checksum, started_at, finished_at, rolled_back_at, applied_steps_count, logs
+        FROM "_prisma_migrations" ORDER BY started_at, migration_name
       `;
       const users = () =>
         prisma!.user.findMany({
           orderBy: { id: 'asc' },
+          include: { projects: { include: { files: true } } },
         });
       const before = await history();
       expect(before.map((row) => row.migration_name)).toEqual(expected);
@@ -113,12 +119,31 @@ describe.skipIf(process.env.APPROVAL_POSTGRES_TEST !== '1')(
         expect(row.rolled_back_at).toBeNull();
         expect(row.applied_steps_count).toBeGreaterThan(0);
       }
+      const columns = await prisma!.$queryRaw`
+        SELECT data_type, is_nullable, column_default FROM information_schema.columns
+        WHERE table_schema = current_schema() AND table_name = 'User' AND column_name = 'tokenVersion'`;
+      expect(columns).toEqual([
+        { data_type: 'integer', is_nullable: 'NO', column_default: '0' },
+      ]);
+      const project = await prisma!.project.create({
+        data: {
+          name: 'Proyecto de instalación limpia',
+          ownerId: operators[0],
+          files: { create: { name: 'prueba.txt', size: 12 } },
+        },
+        include: { files: true },
+      });
       const seeded = await users();
       expect(seeded.map((user) => user.id)).toEqual(
         expect.arrayContaining([...operators]),
       );
+      expect(seeded.every((user) => user.tokenVersion === 0)).toBe(true);
+      const owner = seeded.find((user) => user.id === operators[0]);
+      expect(owner?.projects).toEqual([project]);
+      expect(project.files).toHaveLength(1);
+      expect(project.files[0].projectId).toBe(project.id);
       reapplyApprovalMigrations(fixture!);
-      expect(await history()).toEqual(before);
+      expect(isDeepStrictEqual(await history(), before)).toBe(true);
       // Comparar también los hashes sin incluir los registros en el diagnóstico.
       expect(isDeepStrictEqual(await users(), seeded)).toBe(true);
     }, 60_000);
@@ -140,6 +165,7 @@ describe.skipIf(process.env.APPROVAL_POSTGRES_TEST !== '1')(
       expect(registered).toMatchObject({ name, email, approved: false });
       const { id } = registered;
       const before = await prisma!.user.findUniqueOrThrow({ where: { id } });
+      expect(before.tokenVersion).toBe(0);
       const [first, second, third] = await Promise.all(
         operators.map(async (operatorId) => {
           const { body } = await login(operatorEmail(operatorId)).expect(200);
@@ -180,9 +206,10 @@ describe.skipIf(process.env.APPROVAL_POSTGRES_TEST !== '1')(
         expect(result).toMatchObject({ id, name, email, approved });
         const stored = await prisma!.user.findUniqueOrThrow({
           where: { id },
-          select: { approved: true },
+          select: { approved: true, tokenVersion: true },
         });
         expect(stored.approved).toBe(approved);
+        expect(stored.tokenVersion).toBe(0);
       }
 
       async function verifyLogin(body: unknown, subject: string) {

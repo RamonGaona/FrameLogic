@@ -60,6 +60,7 @@ describe('API HTTP (e2e)', () => {
       ...account,
       id: 'account-id',
       approved: false,
+      tokenVersion: 0,
       password: await bcrypt.hash(password, 4),
       createdAt,
       updatedAt: createdAt,

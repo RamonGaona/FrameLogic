@@ -1,12 +1,22 @@
 import { createRequire } from 'node:module';
-import { readFileSync, realpathSync } from 'node:fs';
-import { devNull } from 'node:os';
+import { createHash } from 'node:crypto';
+import {
+  copyFileSync,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+} from 'node:fs';
+import { devNull, tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   reapplyApprovalMigrations,
   startApprovalPostgres,
+  startApprovalPostgresFromF1A,
 } from './approval-postgres.fixture.js';
 
 type Options = {
@@ -24,6 +34,9 @@ vi.mock('node:fs', async (importOriginal) => {
   const fs = await importOriginal<typeof import('node:fs')>();
   return {
     ...fs,
+    copyFileSync: vi.fn(fs.copyFileSync),
+    mkdtempSync: vi.fn(fs.mkdtempSync),
+    rmSync: vi.fn(fs.rmSync),
     readFileSync: vi.fn(fs.readFileSync),
     realpathSync: vi.fn(fs.realpathSync),
   };
@@ -54,6 +67,7 @@ describe('Fixture de PostgreSQL desechable', () => {
     execute.mock.calls.filter(([, args]) => args[2] === 'rm');
   const inventory = vi.fn<() => string>();
   let readinessError: Error | undefined;
+  const inspectDeploy = vi.fn<(config: string) => void>();
 
   beforeEach(() => {
     vi.stubEnv('DOCKER_CONTEXT', undefined);
@@ -67,9 +81,12 @@ describe('Fixture de PostgreSQL desechable', () => {
     failAt = '';
     cleanupFails = false;
     readinessError = undefined;
+    inspectDeploy.mockReset();
+    vi.mocked(mkdtempSync).mockClear();
     inventory.mockReset().mockImplementation(() => owned);
     execute.mockReset().mockImplementation((file, args, options) => {
       if (file === process.execPath) {
+        inspectDeploy(args[4]);
         if (failAt === 'migrate')
           throw new Error('Error interno ' + options.env.DATABASE_URL);
         return '';
@@ -432,6 +449,106 @@ describe('Fixture de PostgreSQL desechable', () => {
       expect(migrations()).toHaveLength(0);
     },
   );
+
+  it('despliega solo los bytes de F1-A y vuelve a la cadena canónica al reaplicar', async () => {
+    const initial = '20261022034349_init';
+    let directory = '';
+    inspectDeploy.mockImplementationOnce((config) => {
+      directory = dirname(config);
+      expect(dirname(directory)).toBe(resolve(tmpdir()));
+      const migrationsDir = resolve(directory, 'migrations');
+      expect(readdirSync(directory).sort()).toEqual([
+        'migrations',
+        'prisma.config.mjs',
+      ]);
+      expect(readdirSync(migrationsDir).sort()).toEqual([
+        initial,
+        'migration_lock.toml',
+      ]);
+      expect(readdirSync(resolve(migrationsDir, initial))).toEqual([
+        'migration.sql',
+      ]);
+      for (const file of ['migration_lock.toml', `${initial}/migration.sql`]) {
+        const source = readFileSync(
+          resolve(databaseDir, 'prisma/migrations', file),
+        );
+        const copy = readFileSync(resolve(migrationsDir, file));
+        expect(copy.equals(source)).toBe(true);
+        const sha256 = (bytes: Buffer) =>
+          createHash('sha256').update(bytes).digest('hex');
+        expect(sha256(copy)).toBe(sha256(source));
+      }
+      const contents = readFileSync(config, 'utf8');
+      expect(contents).toContain(
+        JSON.stringify(resolve(databaseDir, 'prisma/schema.prisma')),
+      );
+      expect(
+        contents.includes(password) || contents.includes('postgresql://'),
+      ).toBe(false);
+    });
+    const fixture = await startApprovalPostgresFromF1A();
+    expect(existsSync(directory)).toBe(false);
+    expect(() => reapplyApprovalMigrations({ ...fixture })).toThrow(
+      /no pertenece/,
+    );
+    reapplyApprovalMigrations(fixture);
+    expect(inspectDeploy.mock.calls).toEqual([
+      [resolve(directory, 'prisma.config.mjs')],
+      ['prisma7.config.ts'],
+    ]);
+    fixture.stop();
+  });
+
+  it.each(['preparación', 'migración', 'destino'])(
+    'retira el temporal F1-A al fallar %s',
+    async (phase) => {
+      if (phase === 'preparación')
+        vi.mocked(copyFileSync).mockImplementationOnce(() => {
+          throw new Error('detalle privado');
+        });
+      if (phase === 'migración') failAt = 'migrate';
+      if (phase === 'destino') actualDb = 'otra';
+      const expected = {
+        preparación: /preparación/,
+        migración: /migraciones Prisma/,
+        destino: /base no corresponde/,
+      };
+      await expect(startApprovalPostgresFromF1A()).rejects.toThrow(
+        expected[phase as keyof typeof expected],
+      );
+      expect(mkdtempSync).toHaveBeenCalledTimes(1);
+      const directory = vi.mocked(mkdtempSync).mock.results[0].value as string;
+      expect(existsSync(directory)).toBe(false);
+      expect(migrations()).toHaveLength(phase === 'migración' ? 1 : 0);
+      expect(removals()).toHaveLength(1);
+    },
+  );
+
+  it('preserva el error histórico si también falla la limpieza temporal', async () => {
+    failAt = 'migrate';
+    vi.mocked(rmSync).mockImplementationOnce(() => {
+      throw new Error('detalle privado');
+    });
+    const failure = await startApprovalPostgresFromF1A().catch(
+      (error: Error) => error,
+    );
+    const directory = vi.mocked(mkdtempSync).mock.results[0].value as string;
+    try {
+      const cause = (failure as Error).cause as AggregateError;
+      expect(cause).toBeInstanceOf(AggregateError);
+      expect(cause.errors[0].message).toBe(
+        'Falló la aplicación de migraciones Prisma',
+      );
+      expect(cause.errors[1].message).toContain(directory);
+      expect((failure as Error).message.includes(password)).toBe(false);
+      expect((failure as Error).message).not.toMatch(
+        /postgresql:\/\/|detalle privado/,
+      );
+      expect(removals()).toHaveLength(1);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
 
   it('conserva el diagnóstico principal y el de limpieza, ambos saneados', async () => {
     failAt = 'migrate';
