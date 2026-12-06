@@ -117,6 +117,43 @@ El login firma `sub`, `tokenVersion`, `iat` y `exp` con HS256 durante 86.400 seg
 
 Para integrar esta política hay que aplicar primero la migración F1-B3 y coordinar la activación de todos los emisores y verificadores. Los JWT anteriores carecen de versión y requieren volver a iniciar sesión. Una instancia antigua todavía podría aceptar sesiones revocadas. Cualquier reversión posterior a la activación debe conservar la verificación y los contadores persistidos, sin reiniciarlos ni restaurar versiones anteriores que vuelvan a admitir JWT revocados.
 
+## Autorización ordinaria y propiedad de recursos (F1-B5)
+
+El módulo consumidor importa `AuthModule` desde `../auth/auth.module.js`. En un controlador protegido, aplica `@UseGuards(ApprovedUserGuard)` a la clase o al método y recibe `@CurrentUser() user: AuthenticatedUser`. El guard, el decorador y el tipo se importan desde `../auth/approved-user.guard.js`. Estos elementos están pensados para los controladores de Andrés y Miguel; el guard se activa solo en las rutas decoradas.
+
+En cada solicitud, el guard verifica el Bearer, busca el `sub` firmado en PostgreSQL seleccionando `id`, `approved` y `tokenVersion`, y vuelve a comprobar vigencia, aprobación y versión después de la lectura. Solo entonces adjunta una identidad inmutable a la solicitud. El decorador exige esa identidad. En creación de proyectos se deriva el dueño del principal; los IDs de ruta identifican recursos y el DTO debe rechazar asignaciones de dueño provenientes del cliente.
+
+| Respuesta del guard | Causa |
+|---|---|
+| 401 | Credencial inválida, vencida o sin versión válida; usuario inexistente o sesión revocada de un usuario aprobado. |
+| 403 | Usuario bloqueado, incluido el estado terminal válido, con JWT válido. |
+| 503 | Error de conexión reconocido en la consulta de autorización. Se clasifican los códigos Prisma P1001, P1002, P1017 y P2024 y las causas del adaptador `DatabaseNotReachable`, `ConnectionClosed` y `SocketTimeout`. |
+| 500 | Excepción desconocida, estado persistido incoherente o uso del decorador sin guard. El cliente recibe un diagnóstico saneado. |
+
+Los filtros existentes conservan su ámbito. La administración mantiene su lista de operadores y la comprobación transaccional propia. Un operador que entra a una ruta ordinaria tiene exactamente el alcance de sus recursos.
+
+Importa los predicados desde `../auth/resource-ownership.js`. Ejemplos para usar **dentro de la operación efectiva**:
+
+```ts
+// Lista propia (puede ser vacía) y lectura de un proyecto por ID.
+await prisma.project.findMany({ where: projectsOwnedBy(user) });
+await prisma.project.findFirst({ where: ownedProject(user, projectId) });
+
+// El archivo debe pertenecer simultáneamente al proyecto indicado y al dueño.
+const where = ownedFile(user, projectId, fileId);
+await prisma.file.findFirst({ where });
+// Una modificación independiente vuelve a incluir las mismas condiciones.
+const result = await prisma.file.updateMany({ where, data: { name } });
+```
+
+Para listas de archivos en un proyecto, combina un `projectId` previamente validado con `filesOwnedBy(user)`. Una lectura individual sin fila y una escritura o eliminación con `count === 0` reciben el mismo 404 público para objeto ajeno, inexistente o de otro proyecto. No hacer una segunda consulta para distinguir causas. Las eliminaciones deben llevar el predicado en `deleteMany`; si varias operaciones deben realizarse juntas, conservar la condición y las garantías necesarias dentro de la transacción.
+
+El guard autoriza la **entrada** a la solicitud. La consulta restringe el recurso en el momento de leer o escribir. La validación de propiedad debe completarse antes de abrir o entregar contenido y antes de efectos externos. Un bloqueo posterior no cancela por sí mismo una respuesta iniciada. Para descargas largas, jobs o tareas diferidas, el módulo debe acordar cuándo revalidar la sesión y la propiedad, especialmente antes de comenzar una entrega o un efecto irreversible. Una transacción PostgreSQL por sí sola no revierte efectos en el almacenamiento físico.
+
+Para probar un consumidor, crea `startApprovalPostgres()`, asigna su URL antes de importar el cliente compartido, importa `AuthModule` desde el módulo de pruebas y ejerce las rutas por loopback. Desconecta el cliente y retira el fixture en `finally`. El controlador `OwnershipProbe` vive exclusivamente bajo `test/support`; sus rutas no forman parte de la API. Los E2E prueban dueño, operador ajeno, proyecto incorrecto y escritura sin coincidencias contra PostgreSQL 16.
+
+Antes de abrir F1-C y F1-D, Andrés y Miguel deben acordar el comportamiento al eliminar un proyecto con archivos asociados (la FK actual restringe la eliminación), la coordinación entre metadatos y contenido físico, las operaciones parciales y su recuperación, y los contratos públicos de ambas rutas. Quedan por decidir proveedor, límites y reglas de eliminación física.
+
 ## Deployment
 
 When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
