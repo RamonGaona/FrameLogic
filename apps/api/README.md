@@ -2,7 +2,7 @@
   <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
 </p>
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
+[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master
 [circleci-url]: https://circleci.com/gh/nestjs/nest
 
   <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
@@ -59,12 +59,17 @@ $ npm run test:cov
 
 ## Pruebas integrales de autenticación (F1-A5)
 
-Ejecuta los comandos desde la raíz del repositorio con Node.js 24, el cliente Prisma ya generado y Docker disponible. Compila los contratos antes de ejecutar las pruebas si el paquete todavía no tiene su salida local.
+Ejecuta los comandos desde la raíz de un checkout de pruebas con Node.js 24, las dependencias del lockfile y el cliente Prisma ya generado. Usa una sesión nueva de PowerShell 7 sin configuración de producción ni archivos `.env` locales. La URL de reserva apunta a un puerto de loopback sin servicio. El fixture proporciona su propia conexión cuando se habilita PostgreSQL.
 
 ```powershell
-npm run build -w @framelogic/contracts
-npm run test -w api
-npm run test:e2e -w api
+$env:DATABASE_URL = 'postgresql://fixture:fixture@127.0.0.1:1/unused'
+$env:APPROVAL_POSTGRES_TEST = '0'
+npm.cmd run build -w @framelogic/contracts
+if ($LASTEXITCODE) { throw 'Falló la compilación de contratos' }
+npm.cmd run test -w api
+if ($LASTEXITCODE) { throw 'Falló la suite unitaria' }
+npm.cmd run test:e2e -w api
+if ($LASTEXITCODE) { throw 'Falló la suite E2E simulada' }
 ```
 
 La suite HTTP habitual usa Prisma simulado. Para incluir las pruebas con PostgreSQL 16 real, habilita la ejecución desechable en la misma sesión.
@@ -72,7 +77,8 @@ La suite HTTP habitual usa Prisma simulado. Para incluir las pruebas con Postgre
 ```powershell
 $env:APPROVAL_POSTGRES_TEST = '1'
 try {
-  npm run test:e2e -w api
+  npm.cmd run test:e2e -w api
+  if ($LASTEXITCODE) { throw 'Falló la suite E2E completa' }
 } finally {
   Remove-Item Env:APPROVAL_POSTGRES_TEST
 }
@@ -116,6 +122,10 @@ El login firma `sub`, `tokenVersion`, `iat` y `exp` con HS256 durante 86.400 seg
 `AccessTokenVerifier.verify` valida el Bearer, la firma, el algoritmo, la expiración y los claims. `assertCurrent` comprueba la vigencia y el estado de la cuenta leído por el llamador. En administración, cada intento Serializable comprueba la lista de operadores de la instancia y vuelve a leer aprobación y versión del actor dentro de la transacción. La configuración administrativa inválida mantiene prioridad (503). Un JWT ausente, inválido, vencido o sin versión recibe 401. Un operador inexistente, ajeno a la lista o bloqueado recibe 403 con un token válido. Tras la rehabilitación, una sesión revocada recibe 401 y se requiere un nuevo login. El cuerpo de aprobación se valida después de autorizar al actor. Los fallos internos reciben un error saneado.
 
 Para integrar esta política hay que aplicar primero la migración F1-B3 y coordinar la activación de todos los emisores y verificadores. Los JWT anteriores carecen de versión y requieren volver a iniciar sesión. Una instancia antigua todavía podría aceptar sesiones revocadas. Cualquier reversión posterior a la activación debe conservar la verificación y los contadores persistidos, sin reiniciarlos ni restaurar versiones anteriores que vuelvan a admitir JWT revocados.
+
+La migración debe estar aplicada antes de arrancar una API con el nuevo cliente Prisma. Si hay que revertir la aplicación y la versión disponible acepta JWT sin comprobar `tokenVersion`, mantén las rutas protegidas fuera de servicio hasta disponer de una versión que conserve la revocación.
+
+El bloqueo y la rehabilitación de una cuenta afectan a sus JWT de la API HTTP. El servidor MCP remoto usa una clave de creación de sesiones y credenciales propias de navegador y agente. Para cerrar una sesión MCP se utiliza su propio mecanismo de cierre. Mantén esos secretos y sus procedimientos de rotación separados de `JWT_SECRET`.
 
 ## Autorización ordinaria y propiedad de recursos (F1-B5)
 
