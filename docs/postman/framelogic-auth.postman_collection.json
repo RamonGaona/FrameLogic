@@ -1,7 +1,7 @@
 {
   "info": {
-    "name": "FrameLogic — Autenticación y revocación de sesiones",
-    "description": "Registro, aprobación y revocación en la API temporal. Ejecutar en orden con Collection Runner y el marcador del fixture.",
+    "name": "FrameLogic — Autenticación, revocación y Proyectos",
+    "description": "Registro, aprobación, Proyectos y revocación en la API temporal. Ejecutar en orden con el marcador del fixture y con las redirecciones desactivadas.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -42,6 +42,9 @@
           "    pm.variables.set('peerEmail', pm.variables.get('operatorEmail') === 'operator-b@example.test' ? 'operator-c@example.test' : 'operator-b@example.test');",
           "    pm.variables.set('operatorPasswordJson', JSON.stringify(password));",
           "  }",
+          "} else if (pm.info.requestName === 'Eliminar proyecto' &&",
+          "           (!pm.variables.get('projectOwnerToken') || !/^[a-z0-9]+$/.test(pm.variables.get('projectId') || ''))) {",
+          "  stop('Se requiere un proyecto creado en esta ejecución y su token de propietario');",
           "} else if (pm.info.requestName === 'Registrar cuenta pendiente') {",
           "  const suffix = pm.variables.replaceIn('{{$guid}}');",
           "  pm.variables.set('testEmail', 'f1-a5-' + suffix + '@example.test');",
@@ -80,6 +83,12 @@
           "    200,",
           "    \"login\"",
           "  ],",
+          "  \"Crear proyecto\": [201, \"createProject\"],",
+          "  \"Listar proyectos propios\": [200, \"listProjects\"],",
+          "  \"Consultar proyecto creado\": [200, \"getProject\"],",
+          "  \"Editar proyecto\": [200, \"updateProject\"],",
+          "  \"Denegar lectura al operador ajeno\": [404, \"foreignProject\"],",
+          "  \"Eliminar proyecto\": [200, \"deleteProject\"],",
           "  \"Bloquear cuenta\": [",
           "    200,",
           "    \"block\"",
@@ -97,6 +106,21 @@
           "  \"Aceptar sesión renovada\": [200, \"accepted\"]",
           "};",
           "const [status, kind] = steps[pm.info.requestName];",
+          "const projectKinds = ['createProject', 'listProjects', 'getProject', 'updateProject', 'foreignProject', 'deleteProject'];",
+          "",
+          "function projectFields() {",
+          "  return {",
+          "    id: pm.variables.get('projectId'),",
+          "    name: 'Diseño 🚀',",
+          "    description: null,",
+          "    createdAt: pm.variables.get('projectCreatedAt')",
+          "  };",
+          "}",
+          "",
+          "function checkIso(value) {",
+          "  pm.expect(typeof value).to.equal('string');",
+          "  pm.expect(new Date(value).toISOString()).to.equal(value);",
+          "}",
           "",
           "function exactKeys(value, keys) {",
           "  pm.expect(Object.keys(value).sort()).to.deep.equal(keys.sort());",
@@ -125,6 +149,9 @@
           "    pm.response.to.have.status(status);",
           "    const body = pm.response.json();",
           "",
+          "    if (projectKinds.includes(kind)) {",
+          "      pm.expect(pm.response.headers.get('X-FrameLogic-Test-Instance')).to.equal('approval-postgres');",
+          "    }",
           "    switch (kind) {",
           "      case 'fixture':",
           "        pm.expect(pm.response.headers.get('X-FrameLogic-Test-Instance')).to.equal('approval-postgres');",
@@ -184,11 +211,42 @@
           "        pm.expect(body.id).to.equal(pm.variables.get('testUserId'));",
           "        pm.expect(body.approved).to.equal(kind === 'approve');",
           "        break;",
+          "      case 'createProject':",
+          "        exactKeys(body, ['id', 'name', 'description', 'createdAt']);",
+          "        pm.expect(body.id).to.match(/^[a-z0-9]+$/);",
+          "        checkIso(body.createdAt);",
+          "        pm.variables.set('projectId', body.id);",
+          "        pm.variables.set('projectCreatedAt', body.createdAt);",
+          "        pm.expect(body).to.deep.equal(projectFields());",
+          "        break;",
+          "      case 'listProjects':",
+          "        pm.expect(body).to.deep.equal([projectFields()]);",
+          "        break;",
+          "      case 'getProject':",
+          "        pm.expect(body).to.deep.equal(projectFields());",
+          "        break;",
+          "      case 'updateProject':",
+          "        checkIso(body.updatedAt);",
+          "        pm.expect(body).to.deep.equal({",
+          "          ...projectFields(),",
+          "          name: 'Diseño revisado',",
+          "          description: 'Revisión técnica ñ',",
+          "          updatedAt: body.updatedAt",
+          "        });",
+          "        break;",
+          "      case 'foreignProject':",
+          "        pm.expect(body).to.deep.equal({ message: 'Recurso no encontrado.' });",
+          "        break;",
+          "      case 'deleteProject':",
+          "        pm.expect(body).to.deep.equal({ success: true });",
+          "        for (const key of ['projectOwnerToken', 'projectId', 'projectCreatedAt']) pm.variables.unset(key);",
+          "        break;",
           "      case 'login': {",
           "        const claims = checkLogin(body);",
           "        const id = pm.variables.get('testUserId');",
           "        pm.expect(body.user.id).to.equal(id);",
           "        pm.expect(claims.tokenVersion).to.equal(0);",
+          "        pm.variables.set('projectOwnerToken', body.accessToken);",
           "        break;",
           "      }",
           "    }",
@@ -198,7 +256,7 @@
           "    throw error;",
           "  } finally {",
           "    if (kind === 'accepted' || !pm.variables.get('fixtureVerified')) {",
-          "      for (const key of ['fixtureVerified', 'fixtureUrl', 'peerId', 'peerEmail', 'peerVersion', 'oldPeerToken', 'freshPeerToken', 'operatorPasswordJson', 'operatorToken', 'testUserId', 'testEmail', 'testPassword']) {",
+          "      for (const key of ['fixtureVerified', 'fixtureUrl', 'peerId', 'peerEmail', 'peerVersion', 'oldPeerToken', 'freshPeerToken', 'operatorPasswordJson', 'operatorToken', 'testUserId', 'testEmail', 'testPassword', 'projectOwnerToken', 'projectId', 'projectCreatedAt']) {",
           "        pm.variables.unset(key);",
           "      }",
           "    }",
@@ -377,6 +435,182 @@
           "raw": "{{baseUrl}}/auth/login",
           "host": ["{{baseUrl}}"],
           "path": ["auth", "login"]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Crear proyecto",
+      "protocolProfileBehavior": {
+        "followRedirects": false
+      },
+      "request": {
+        "method": "POST",
+        "auth": {
+          "type": "noauth"
+        },
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{projectOwnerToken}}",
+            "type": "text"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"  Diseño 🚀  \"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{baseUrl}}/projects",
+          "host": ["{{baseUrl}}"],
+          "path": ["projects"]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Listar proyectos propios",
+      "protocolProfileBehavior": {
+        "followRedirects": false
+      },
+      "request": {
+        "method": "GET",
+        "auth": {
+          "type": "noauth"
+        },
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{projectOwnerToken}}",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/projects",
+          "host": ["{{baseUrl}}"],
+          "path": ["projects"]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Consultar proyecto creado",
+      "protocolProfileBehavior": {
+        "followRedirects": false
+      },
+      "request": {
+        "method": "GET",
+        "auth": {
+          "type": "noauth"
+        },
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{projectOwnerToken}}",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/projects/{{projectId}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["projects", "{{projectId}}"]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Editar proyecto",
+      "protocolProfileBehavior": {
+        "followRedirects": false
+      },
+      "request": {
+        "method": "PATCH",
+        "auth": {
+          "type": "noauth"
+        },
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{projectOwnerToken}}",
+            "type": "text"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"  Diseño revisado  \",\n  \"description\": \"  Revisión técnica ñ  \"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{baseUrl}}/projects/{{projectId}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["projects", "{{projectId}}"]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Denegar lectura al operador ajeno",
+      "protocolProfileBehavior": {
+        "followRedirects": false
+      },
+      "request": {
+        "method": "GET",
+        "auth": {
+          "type": "noauth"
+        },
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{operatorToken}}",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/projects/{{projectId}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["projects", "{{projectId}}"]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Eliminar proyecto",
+      "protocolProfileBehavior": {
+        "followRedirects": false
+      },
+      "request": {
+        "method": "DELETE",
+        "auth": {
+          "type": "noauth"
+        },
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{projectOwnerToken}}",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/projects/{{projectId}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["projects", "{{projectId}}"]
         }
       },
       "response": []
@@ -693,5 +927,8 @@
       },
       "response": []
     }
-  ]
+  ],
+  "protocolProfileBehavior": {
+    "followRedirects": false
+  }
 }

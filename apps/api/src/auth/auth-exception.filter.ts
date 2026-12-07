@@ -6,13 +6,72 @@ import {
   type ArgumentsHost,
 } from '@nestjs/common';
 import { BaseExceptionFilter, HttpAdapterHost } from '@nestjs/core';
-import { AuthHttpException } from './auth-errors.js';
+import type { Request } from 'express';
+import { AuthHttpException, authError } from './auth-errors.js';
 
 const authRoutes = new Map([
   ['POST /auth/register', 'register'],
   ['POST /auth/login', 'login'],
   ['PATCH /internal/users/approval', 'approval'],
 ]);
+
+const invalidTokenMessage = authError('invalidToken').body.message;
+const accessTokenMessages = new Set([
+  authError('tokenRequired').body.message,
+  invalidTokenMessage,
+  authError('invalidOrExpiredToken').body.message,
+  authError('expiredToken').body.message,
+]);
+
+const projectErrorMessages = new Map([
+  [HttpStatus.BAD_REQUEST, 'La solicitud de proyectos no es válida.'],
+  [HttpStatus.UNAUTHORIZED, invalidTokenMessage],
+  [HttpStatus.FORBIDDEN, 'Acceso denegado.'],
+  [HttpStatus.NOT_FOUND, 'Recurso no encontrado.'],
+  [
+    HttpStatus.CONFLICT,
+    'No se puede eliminar el proyecto porque contiene archivos.',
+  ],
+  [
+    HttpStatus.PAYLOAD_TOO_LARGE,
+    'El cuerpo de la solicitud supera el tamaño permitido.',
+  ],
+  [HttpStatus.INTERNAL_SERVER_ERROR, 'Ocurrió un error interno.'],
+  [
+    HttpStatus.SERVICE_UNAVAILABLE,
+    'El servicio de autorización no está disponible.',
+  ],
+]);
+
+function isProjectRoute(method: string, request: Request): boolean {
+  // request.path y el router de Express usan el mismo pathname, sin decodificarlo.
+  let path: string | undefined;
+  try {
+    path = request.path?.replace(/\/$/, '').toLowerCase();
+  } catch {
+    return false;
+  }
+  if (path === undefined) return false;
+
+  const isRead = method === 'GET' || method === 'HEAD';
+  if (path === '/projects') return isRead || method === 'POST';
+  // Express delimita el segmento antes de decodificar el parámetro.
+  return (
+    /^\/projects\/[^/]+$/.test(path) &&
+    (isRead || method === 'PATCH' || method === 'DELETE')
+  );
+}
+
+function projectErrorMessage(exception: unknown, status: HttpStatus): string {
+  if (
+    status === HttpStatus.UNAUTHORIZED &&
+    exception instanceof AuthHttpException &&
+    accessTokenMessages.has(exception.body.message)
+  ) {
+    return exception.body.message;
+  }
+  return projectErrorMessages.get(status) ?? fallbackMessage(status);
+}
 
 @Catch()
 export class AuthExceptionFilter extends BaseExceptionFilter<unknown> {
@@ -25,7 +84,7 @@ export class AuthExceptionFilter extends BaseExceptionFilter<unknown> {
   override catch(exception: unknown, host: ArgumentsHost): void {
     const { httpAdapter } = this.adapterHost;
     const ctx = host.switchToHttp();
-    const request = ctx.getRequest();
+    const request = ctx.getRequest<Request>();
     const method = httpAdapter.getRequestMethod(request);
     const path = httpAdapter
       .getRequestUrl(request)
@@ -33,16 +92,19 @@ export class AuthExceptionFilter extends BaseExceptionFilter<unknown> {
       .replace(/\/$/, '')
       .toLowerCase();
     const operation = authRoutes.get(`${method} ${path}`);
-    if (!operation) {
+    const projectRoute = !operation && isProjectRoute(method, request);
+    if (!operation && !projectRoute) {
       return super.catch(exception, host);
     }
 
     const status = this.getStatus(exception);
-    const message =
-      exception instanceof AuthHttpException
+    const message = projectRoute
+      ? projectErrorMessage(exception, status)
+      : exception instanceof AuthHttpException
         ? exception.body.message
         : fallbackMessage(status);
     const issues =
+      operation &&
       status === HttpStatus.BAD_REQUEST &&
       exception instanceof AuthHttpException
         ? exception.body.issues
@@ -53,7 +115,11 @@ export class AuthExceptionFilter extends BaseExceptionFilter<unknown> {
       status >= HttpStatus.INTERNAL_SERVER_ERROR &&
       !(exception instanceof AuthHttpException)
     ) {
-      this.logger.error({ event: 'auth_request_failed', operation, status });
+      this.logger.error(
+        projectRoute
+          ? { event: 'project_request_failed', method, status }
+          : { event: 'auth_request_failed', operation, status },
+      );
     }
 
     const response = ctx.getResponse();

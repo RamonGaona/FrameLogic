@@ -112,8 +112,56 @@ El ensayo histórico arranca otro PostgreSQL con `startApprovalPostgresFromF1A()
    ```
 
 2. Importa [la colección de autenticación](../../docs/postman/framelogic-auth.postman_collection.json). En un entorno local de Postman define `baseUrl` con la URL temporal que imprime el comando y `operatorPassword` con la contraseña ficticia. El operador predeterminado es `operator-a@example.test`. Para repetir con otro operador, cambia `operatorEmail` a `operator-b@example.test` o `operator-c@example.test`. El Runner utiliza un segundo operador del fixture para verificar bloqueo, rehabilitación, rechazo del token anterior y aceptación del nuevo.
-3. Ejecuta la colección completa en orden en el **Collection Runner**. Desactiva **Persist responses for a session** y activa **Turn off logs during run**. La primera solicitud comprueba el marcador de la API desechable antes de enviar credenciales o registrar la cuenta. El Runner genera un correo nuevo por ejecución y mantiene el ID y el JWT del operador en variables temporales. Comparte únicamente estados y conteos de pruebas.
+3. Ejecuta la colección completa de 21 solicitudes en orden en el **Collection Runner**. Desactiva **Persist responses for a session** y activa **Turn off logs during run**. Desactiva el seguimiento de redirecciones. La primera solicitud comprueba el marcador de la API desechable antes de enviar credenciales o registrar la cuenta. El Runner genera un correo nuevo por ejecución y mantiene el ID y el JWT del operador en variables temporales. Después del login aprobado, el Runner verifica las cinco operaciones de Proyectos y el `404` del operador ajeno. Comparte únicamente estados y conteos de pruebas.
 4. Termina el proceso de la API temporal con **Ctrl+C**. Comprueba que su contenedor desapareció con `docker ps -a --filter name=framelogic-approval-test-`. Si una interrupción forzada deja el contenedor, ejecuta `docker stop` con el nombre exacto que imprimió el proceso. Esto retira solo ese contenedor de pruebas. Elimina del entorno local de Postman la contraseña ficticia cuando termines.
+
+### Repetir la colección con Newman
+
+Con el helper de Postman activo, usa una segunda consola de PowerShell 7 desde la raíz del repositorio. Instala Newman `6.2.1` en un prefijo temporal fuera del repositorio. Proporciona la URL exacta que imprimió el helper y la misma contraseña ficticia. El entorno de Newman se construye en memoria y solo se imprimen conteos.
+
+```powershell
+$runnerDir = Join-Path ([IO.Path]::GetTempPath()) ('framelogic-newman-' + [guid]::NewGuid().ToString('N'))
+npm install --prefix $runnerDir --cache (Join-Path $runnerDir 'cache') --no-save --no-package-lock --ignore-scripts --no-audit --no-fund newman@6.2.1
+if ($LASTEXITCODE -ne 0) { throw 'No se pudo preparar Newman' }
+
+$env:FRAMELOGIC_POSTMAN_BASE_URL = Read-Host 'URL temporal de loopback'
+$env:FRAMELOGIC_POSTMAN_OPERATOR_PASSWORD = Read-Host -MaskInput 'Contraseña ficticia del operador'
+try {
+  @'
+const newman = require(process.argv[2]);
+newman.run({
+  collection: require('./docs/postman/framelogic-auth.postman_collection.json'),
+  environment: {
+    name: 'Fixture temporal',
+    values: [
+      { key: 'baseUrl', value: process.env.FRAMELOGIC_POSTMAN_BASE_URL },
+      { key: 'operatorPassword', value: process.env.FRAMELOGIC_POSTMAN_OPERATOR_PASSWORD },
+    ],
+  },
+  ignoreRedirects: true,
+  reporters: [],
+  silent: true,
+}, (error, report) => {
+  if (error) {
+    console.error('Newman no completó la ejecución.');
+    process.exitCode = 1;
+    return;
+  }
+  const { requests, assertions } = report.run.stats;
+  console.log({ requests, assertions, errors: report.run.failures.length });
+  if (requests.total !== 21 || assertions.total !== 21 || report.run.failures.length) {
+    process.exitCode = 1;
+  }
+});
+'@ | node - (Join-Path $runnerDir 'node_modules/newman')
+  if ($LASTEXITCODE -ne 0) { throw 'Falló la colección' }
+} finally {
+  Remove-Item Env:FRAMELOGIC_POSTMAN_BASE_URL
+  Remove-Item Env:FRAMELOGIC_POSTMAN_OPERATOR_PASSWORD
+}
+```
+
+Al terminar, retira el directorio temporal de Newman y detén el helper desde su consola con **Ctrl+C**. Comprueba que el contenedor del fixture desapareció. Registra las 15 solicitudes de autenticación y las seis de Proyectos, junto a los conteos de aserciones.
 
 ### Comportamiento actual del bloqueo
 
@@ -162,7 +210,40 @@ El guard autoriza la **entrada** a la solicitud. La consulta restringe el recurs
 
 Para probar un consumidor, crea `startApprovalPostgres()`, asigna su URL antes de importar el cliente compartido, importa `AuthModule` desde el módulo de pruebas y ejerce las rutas por loopback. Desconecta el cliente y retira el fixture en `finally`. El controlador `OwnershipProbe` vive exclusivamente bajo `test/support`; sus rutas no forman parte de la API. Los E2E prueban dueño, operador ajeno, proyecto incorrecto y escritura sin coincidencias contra PostgreSQL 16.
 
-Antes de abrir F1-C y F1-D, Andrés y Miguel deben acordar el comportamiento al eliminar un proyecto con archivos asociados (la FK actual restringe la eliminación), la coordinación entre metadatos y contenido físico, las operaciones parciales y su recuperación, y los contratos públicos de ambas rutas. Quedan por decidir proveedor, límites y reglas de eliminación física.
+Andrés y Miguel acordaron conservar la FK restrictiva y el `409` al borrar un proyecto propio con archivos. F1-D se encarga de la coordinación con el almacenamiento privado, de los temporales y de las compensaciones cuando una operación física queda incompleta. La validación conjunta se hará al integrar ambos módulos.
+
+## Proyectos · F1-C
+
+Las cinco operaciones requieren un Bearer válido de una cuenta aprobada. La identidad procede del guard y la propiedad forma parte de cada consulta o mutación. Un operador administrativo accede a sus propios proyectos con las mismas reglas que cualquier cuenta aprobada.
+
+| Operación | Entrada | Salida |
+|---|---|---|
+| `POST /projects` | `name` obligatorio y `description` opcional | `201` con proyecto público |
+| `GET /projects` | Sin cuerpo | `200` con la lista de proyectos propios. Si está vacía, `[]`. |
+| `GET /projects/:id` | `id` en la ruta | `200` con proyecto público |
+| `PATCH /projects/:id` | `id` en la ruta y al menos `name` o `description` en un cuerpo estricto | `200` con proyecto público y `updatedAt` |
+| `DELETE /projects/:id` | `id` en la ruta | `200` con `{"success":true}` |
+
+El proyecto público contiene `id`, `name`, `description` y `createdAt`. Las fechas se serializan en ISO con `toISOString()`. `name` admite 1–120 puntos de código y `description` hasta 500 después de `trim`. Omitir descripción en POST deja `null`. En PATCH, omitirla preserva el valor, `null` la quita y `""` la deja vacía. Los cuerpos rechazan propiedades adicionales, incluido `ownerId`, y PATCH rechaza un `id` en el cuerpo.
+
+`persistableText` rechaza `U+0000` y suplentes UTF-16 aislados. Conserva pares válidos y texto Unicode sin sustituir ni recomponer caracteres. Para el nombre efectivo de F1-D, reutiliza [persistableText](../../packages/contracts/src/persistable-text.ts) desde los contratos, después de aplicar las reglas de longitud y `trim` y antes de `.optional()`. La misma comprobación deberá aplicarse al nombre efectivo procedente del multipart.
+
+Los errores de Proyectos usan un objeto con solo `message`.
+
+| Estado | Motivo |
+|---|---|
+| `400` | Solicitud inválida, incluido JSON malformado |
+| `401` | Credencial ausente, inválida, vencida o sesión revocada |
+| `403` | Cuenta bloqueada con credencial válida |
+| `404` | Proyecto ajeno o inexistente, con la misma respuesta |
+| `409` | Proyecto propio que contiene archivos |
+| `413` | Cuerpo demasiado grande |
+| `500` | Error interno saneado |
+| `503` | Error reconocido de disponibilidad de PostgreSQL durante la autorización |
+
+El filtro usa el pathname de Express para las cinco operaciones de Proyectos, incluido el `HEAD` implícito sin cuerpo. Conserva la exclusión de las rutas de Archivos y el tratamiento de los errores de autenticación. En DELETE, PostgreSQL impone `ON DELETE RESTRICT`. El servicio traduce a `409` únicamente la violación de `File_projectId_fkey` reconocida en el `P2003` de ese borrado. Si la inserción de un archivo confirma primero, se conservan proyecto y archivo. Si el borrado confirma primero, falla la inserción y PostgreSQL impide la fila huérfana.
+
+Consulta el [informe de entrega de F1-C](F1-C4-entrega.md) para reproducir las pruebas y revisar los pendientes de integración.
 
 ## Deployment
 

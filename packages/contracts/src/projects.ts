@@ -1,4 +1,8 @@
 import { z } from 'zod';
+import { persistableText } from './persistable-text.js';
+
+const projectName = persistableText(z.string().trim().min(1).max(120));
+const projectDescription = persistableText(z.string().trim().max(500));
 
 export const projectResponseSchema = z.object({
     id: z.string(),
@@ -12,8 +16,8 @@ export type ProjectResponse = z.infer<typeof projectResponseSchema>;
 // 4. Crear proyecto
 export const createProjectSchema = z
     .object({
-        name: z.string().trim().min(1).max(120),
-        description: z.string().trim().max(500).optional(),
+        name: projectName,
+        description: projectDescription.optional(),
     })
     .strict();
 
@@ -33,8 +37,8 @@ export type GetProjectInput = z.infer<typeof getProjectSchema>;
 export const updateProjectSchema = z
     .object({
         id: z.string().min(1),
-        name: z.string().trim().min(1).max(120).optional(),
-        description: z.string().trim().max(500).nullable().optional(),
+        name: projectName.optional(),
+        description: projectDescription.nullable().optional(),
     })
     .strict()
     .refine((data) => data.name !== undefined || data.description !== undefined, {
