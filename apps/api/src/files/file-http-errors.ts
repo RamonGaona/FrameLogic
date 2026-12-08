@@ -1,3 +1,4 @@
+import type { Request } from 'express';
 import { HttpException } from '@nestjs/common';
 import { AuthHttpException } from '../auth/auth-errors.js';
 
@@ -11,7 +12,14 @@ const messages: Record<number, string> = {
   503: 'El servicio de archivos no está disponible.',
 };
 
-export function isFileRoute(method: string, path: string) {
+export function isFileRoute(method: string, request: Request) {
+  let path: string | undefined;
+  try {
+    path = request.path?.replace(/\/$/, '').toLowerCase();
+  } catch {
+    return false;
+  }
+  if (path === undefined) return false;
   const read = method === 'GET' || method === 'HEAD';
   if (/^\/projects\/[^/]+\/files$/.test(path)) return read || method === 'POST';
   return /^\/files\/[^/]+$/.test(path) && (read || method === 'DELETE');

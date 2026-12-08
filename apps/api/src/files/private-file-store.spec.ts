@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -12,6 +12,9 @@ describe('Disco privado de Archivos', () => {
   beforeEach(async () => {
     root = await mkdtemp(join(tmpdir(), 'framelogic-private-'));
     vi.stubEnv('FILES_STORAGE_DIR', root);
+    const id = randomUUID();
+    vi.stubEnv('FILES_VOLUME_ID', id);
+    await writeFile(join(root, '.framelogic-volume'), id);
   });
   afterEach(async () => {
     vi.unstubAllEnvs();

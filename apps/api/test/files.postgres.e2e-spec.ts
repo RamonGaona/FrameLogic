@@ -1,5 +1,14 @@
+import { request as httpRequest } from 'node:http';
+import { setTimeout as delay } from 'node:timers/promises';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import {
+  mkdtemp,
+  mkdir,
+  readFile,
+  rm,
+  writeFile,
+  lstat,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { INestApplication } from '@nestjs/common';
@@ -44,7 +53,10 @@ describe.skipIf(process.env.APPROVAL_POSTGRES_TEST !== '1')(
       fixture = await startApprovalPostgres();
       root = await mkdtemp(join(tmpdir(), 'framelogic-files-'));
       vi.stubEnv('FILES_STORAGE_DIR', root);
-      vi.stubEnv('FILES_MAX_BYTES', '4096');
+      const id = randomUUID();
+      vi.stubEnv('FILES_VOLUME_ID', id);
+      await writeFile(join(root, '.framelogic-volume'), id);
+      vi.stubEnv('FILES_MAX_BYTES', String(16 * 1024 * 1024));
       vi.stubEnv('DATABASE_URL', fixture.url);
       vi.stubEnv('JWT_SECRET', randomBytes(32).toString('hex'));
       vi.stubEnv('APPROVAL_OPERATOR_IDS', approvalOperators.join(','));
@@ -165,7 +177,9 @@ describe.skipIf(process.env.APPROVAL_POSTGRES_TEST !== '1')(
       await upload().field('name', '  ').attach('file', bytes, 'x').expect(400);
       await upload().field('name', 'x').expect(400);
       await upload().attach('otro', bytes, 'x').expect(400);
-      await upload().attach('file', Buffer.alloc(4097), 'x').expect(413);
+      await upload()
+        .attach('file', Buffer.alloc(16 * 1024 * 1024 + 1), 'x')
+        .expect(413);
     });
 
     it('no crea metadatos si falla el disco', async () => {
@@ -299,10 +313,10 @@ describe.skipIf(process.env.APPROVAL_POSTGRES_TEST !== '1')(
     it('acepta el límite exacto y mantiene el nombre visible separado de la clave', async () => {
       const { body } = await upload()
         .field('name', 'planos/sección.pdf')
-        .attach('file', Buffer.alloc(4096), 'x')
+        .attach('file', Buffer.alloc(16 * 1024 * 1024), 'x')
         .expect(201);
       expect(body.name).toBe('planos/sección.pdf');
-      expect((await readFile(physical(body.id))).length).toBe(4096);
+      expect((await readFile(physical(body.id))).length).toBe(16 * 1024 * 1024);
       await del(body.id).expect(200);
     });
 
@@ -353,6 +367,138 @@ describe.skipIf(process.env.APPROVAL_POSTGRES_TEST !== '1')(
       expect(await readFile(physical(item.id))).toEqual(bytes);
       await del(item.id).expect(200);
     });
+
+    it('preserva filas y binarios con volumen ausente, sin marcador o con otra identidad', async () => {
+      const { body } = await upload()
+        .attach('file', bytes, 'preservar')
+        .expect(201);
+      const count = await db!.file.count();
+      const replacement = join(root, 'otro-volumen');
+      const orphan = join(
+        replacement,
+        'projects',
+        projectId,
+        'files',
+        randomUUID(),
+      );
+      vi.stubEnv('FILES_STORAGE_DIR', replacement);
+      try {
+        for (const state of ['ausente', 'vacío', 'ajeno']) {
+          if (state === 'vacío') {
+            await mkdir(join(replacement, 'projects', projectId, 'files'), {
+              recursive: true,
+            });
+            await writeFile(orphan, bytes);
+          }
+          if (state === 'ajeno')
+            await writeFile(
+              join(replacement, '.framelogic-volume'),
+              randomUUID(),
+            );
+          await upload().attach('file', bytes, 'nueva').expect(503);
+          await get(url).expect(503);
+          await get('/files/' + body.id).expect(503);
+          await del(body.id).expect(503);
+          await expect(service.reconcile()).rejects.toMatchObject({
+            status: 503,
+          });
+          await service.onApplicationBootstrap();
+          expect(await db!.file.count()).toBe(count);
+          if (state === 'ausente')
+            await expect(lstat(replacement)).rejects.toMatchObject({
+              code: 'ENOENT',
+            });
+          else expect(await readFile(orphan)).toEqual(bytes);
+        }
+      } finally {
+        vi.stubEnv('FILES_STORAGE_DIR', root);
+      }
+      expect((await get('/files/' + body.id).expect(200)).body).toEqual(bytes);
+      await del(body.id).expect(200);
+    });
+
+    it('revierte los metadatos si cambia el volumen durante la eliminación', async () => {
+      const { body } = await upload()
+        .attach('file', bytes, 'recuperable')
+        .expect(201);
+      const verify = store.verifyVolume.bind(store);
+      const expected = process.env.FILES_VOLUME_ID!;
+      const check = vi
+        .spyOn(store, 'verifyVolume')
+        .mockImplementationOnce(verify)
+        .mockImplementationOnce(async () => {
+          vi.stubEnv('FILES_VOLUME_ID', randomUUID());
+          await verify();
+        });
+      try {
+        await del(body.id).expect(503);
+      } finally {
+        check.mockRestore();
+        vi.stubEnv('FILES_VOLUME_ID', expected);
+      }
+      expect((await get('/files/' + body.id).expect(200)).body).toEqual(bytes);
+      await del(body.id).expect(200);
+    });
+
+    it('usa el mismo contrato HTTP con destino absoluto o relativo', async () => {
+      const base = await app!.getUrl();
+      const target = url + '/?vista=lista';
+      const results = [];
+      for (const path of [target, base + target]) {
+        results.push(
+          await new Promise<{ status?: number; body: unknown }>(
+            (resolve, reject) => {
+              const req = httpRequest(
+                base,
+                {
+                  path,
+                  method: 'POST',
+                  headers: { 'content-type': 'application/json' },
+                },
+                (res) => {
+                  let text = '';
+                  res.setEncoding('utf8').on('data', (chunk) => {
+                    text += chunk;
+                  });
+                  res.on('end', () =>
+                    resolve({ status: res.statusCode, body: JSON.parse(text) }),
+                  );
+                  res.on('error', reject);
+                },
+              );
+              req.on('error', reject);
+              req.end('{');
+            },
+          ),
+        );
+      }
+      expect(results[0]).toEqual({
+        status: 400,
+        body: { message: 'La solicitud de archivos no es válida.' },
+      });
+      expect(results[1]).toEqual(results[0]);
+    });
+
+    it('confirma una carga de 16 MiB con escritura superior a cinco segundos', async () => {
+      const data = Buffer.alloc(16 * 1024 * 1024, 73);
+      const save = store.save.bind(store);
+      const disk = vi
+        .spyOn(store, 'save')
+        .mockImplementationOnce(async (key, content) => {
+          await delay(5700);
+          await save(key, content);
+        });
+      try {
+        const { body } = await upload()
+          .attach('file', data, 'piloto.bin')
+          .expect(201);
+        expect(body.size).toBe(data.length);
+        expect((await readFile(physical(body.id))).equals(data)).toBe(true);
+        await del(body.id).expect(200);
+      } finally {
+        disk.mockRestore();
+      }
+    }, 45000);
 
     it('reconcilia huérfanos y reporta filas sin binario', async () => {
       const orphan = randomUUID();

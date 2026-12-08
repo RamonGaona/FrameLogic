@@ -5,6 +5,7 @@ import {
   Logger,
   type ArgumentsHost,
 } from '@nestjs/common';
+import type { Request } from 'express';
 import { BaseExceptionFilter, HttpAdapterHost } from '@nestjs/core';
 import { AuthHttpException } from './auth-errors.js';
 
@@ -27,7 +28,7 @@ export class AuthExceptionFilter extends BaseExceptionFilter<unknown> {
   override catch(exception: unknown, host: ArgumentsHost): void {
     const { httpAdapter } = this.adapterHost;
     const ctx = host.switchToHttp();
-    const request = ctx.getRequest();
+    const request = ctx.getRequest<Request>();
     const method = httpAdapter.getRequestMethod(request);
     const path = httpAdapter
       .getRequestUrl(request)
@@ -35,7 +36,7 @@ export class AuthExceptionFilter extends BaseExceptionFilter<unknown> {
       .replace(/\/$/, '')
       .toLowerCase();
     const operation = authRoutes.get(`${method} ${path}`);
-    const fileRoute = isFileRoute(method, path);
+    const fileRoute = isFileRoute(method, request);
     if (!operation && !fileRoute) {
       return super.catch(exception, host);
     }

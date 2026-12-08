@@ -63,17 +63,37 @@ export class PrivateFileStore {
       root === parse(root).root
     )
       throw unavailable();
-    let ancestor = root;
-    while (!existsSync(ancestor)) {
-      const parent = dirname(ancestor);
-      if (parent === ancestor) throw unavailable();
-      ancestor = parent;
-    }
-    if (relative(ancestor, await realpath(ancestor)) !== '')
+    const expected = process.env.FILES_VOLUME_ID;
+    if (!expected || !generatedId.test(expected)) throw unavailable();
+    try {
+      if (relative(root, await realpath(root)) !== '') throw unavailable();
+      const marker = join(root, '.framelogic-volume');
+      const stat = await lstat(marker);
+      if (!stat.isFile() || stat.size > 40) throw unavailable();
+      if ((await readFile(marker, 'utf8')).trimEnd() !== expected)
+        throw unavailable();
+    } catch {
+      // ENOENT en la raíz o el marcador nunca equivale a un binario ausente.
       throw unavailable();
-    await mkdir(root, { recursive: true, mode: 0o700 });
-    if (relative(root, await realpath(root)) !== '') throw unavailable();
+    }
     return root;
+  }
+
+  async verifyVolume() {
+    await this.root();
+  }
+
+  private async ensureDirectory(dir: string) {
+    try {
+      await mkdir(dir, { mode: 0o700 });
+    } catch (error) {
+      if (!(
+        error instanceof Error &&
+        'code' in error &&
+        error.code === 'EEXIST'
+      ))
+        throw error;
+    }
   }
 
   private async path(key: FileKey, create: boolean) {
@@ -82,7 +102,7 @@ export class PrivateFileStore {
     let dir = await this.root();
     for (const part of ['projects', key.projectId, 'files']) {
       dir = join(dir, part);
-      if (create) await mkdir(dir, { recursive: true, mode: 0o700 });
+      if (create) await this.ensureDirectory(dir);
       if (!(await lstat(dir)).isDirectory()) throw unavailable();
     }
     return join(dir, key.id);
@@ -100,6 +120,7 @@ export class PrivateFileStore {
       }
     } catch (error) {
       // Solo se limpia después de ganar la creación exclusiva de esta clave.
+      await this.verifyVolume();
       await unlink(path);
       throw error;
     }
@@ -108,16 +129,20 @@ export class PrivateFileStore {
   async read(key: FileKey) {
     const path = await this.path(key, false);
     if (!(await lstat(path)).isFile()) throw unavailable();
-    return readFile(path);
+    const bytes = await readFile(path);
+    await this.verifyVolume();
+    return bytes;
   }
 
   async delete(key: FileKey) {
     try {
       const path = await this.path(key, false);
       if (!(await lstat(path)).isFile()) throw unavailable();
+      await this.verifyVolume();
       await unlink(path);
     } catch (error) {
       if (!missing(error)) throw error;
+      await this.verifyVolume();
     }
   }
 
@@ -125,14 +150,17 @@ export class PrivateFileStore {
     try {
       return (await lstat(await this.path(key, false))).isFile();
     } catch (error) {
-      if (missing(error)) return false;
+      if (missing(error)) {
+        await this.verifyVolume();
+        return false;
+      }
       throw error;
     }
   }
 
   async *keys(): AsyncGenerator<FileKey> {
     const projects = join(await this.root(), 'projects');
-    await mkdir(projects, { recursive: true, mode: 0o700 });
+    await this.ensureDirectory(projects);
     if (!(await lstat(projects)).isDirectory()) throw unavailable();
     for (const project of await readdir(projects, { withFileTypes: true })) {
       if (!project.isDirectory() || !validSegment(project.name)) continue;
