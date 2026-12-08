@@ -8,6 +8,8 @@ import {
 import { BaseExceptionFilter, HttpAdapterHost } from '@nestjs/core';
 import { AuthHttpException } from './auth-errors.js';
 
+import { fileErrorMessage, isFileRoute } from '../files/file-http-errors.js';
+
 const authRoutes = new Map([
   ['POST /auth/register', 'register'],
   ['POST /auth/login', 'login'],
@@ -33,16 +35,19 @@ export class AuthExceptionFilter extends BaseExceptionFilter<unknown> {
       .replace(/\/$/, '')
       .toLowerCase();
     const operation = authRoutes.get(`${method} ${path}`);
-    if (!operation) {
+    const fileRoute = isFileRoute(method, path);
+    if (!operation && !fileRoute) {
       return super.catch(exception, host);
     }
 
     const status = this.getStatus(exception);
-    const message =
-      exception instanceof AuthHttpException
+    const message = fileRoute
+      ? fileErrorMessage(exception, status)
+      : exception instanceof AuthHttpException
         ? exception.body.message
         : fallbackMessage(status);
     const issues =
+      !fileRoute &&
       status === HttpStatus.BAD_REQUEST &&
       exception instanceof AuthHttpException
         ? exception.body.issues
@@ -53,7 +58,11 @@ export class AuthExceptionFilter extends BaseExceptionFilter<unknown> {
       status >= HttpStatus.INTERNAL_SERVER_ERROR &&
       !(exception instanceof AuthHttpException)
     ) {
-      this.logger.error({ event: 'auth_request_failed', operation, status });
+      this.logger.error(
+        fileRoute
+          ? { event: 'file_request_failed', method, status }
+          : { event: 'auth_request_failed', operation, status },
+      );
     }
 
     const response = ctx.getResponse();

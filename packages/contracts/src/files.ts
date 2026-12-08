@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { persistableText } from './persistable-text.js';
 
 export const fileResponseSchema = z.object({
     id: z.string(),
@@ -14,7 +15,7 @@ export type FileResponse = z.infer<typeof fileResponseSchema>;
 export const uploadFileSchema = z
     .object({
         projectId: z.string().min(1),
-        name: z.string().trim().min(1).max(255).optional(),
+        name: persistableText(z.string().trim().min(1).max(255)).optional(),
     })
     .strict();
 
