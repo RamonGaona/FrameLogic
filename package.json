@@ -1,6 +1,6 @@
 {
   "name": "framelogic",
-  "version": "0.1.219",
+  "version": "0.1.220",
   "private": true,
   "workspaces": [
     "apps/*",
@@ -33,7 +33,7 @@
     "test:clash": "vitest run packages/bim/core/src/clash/ClashDetectionEngine.test.ts",
     "test:clash:occt": "node --import tsx tests/clashOcctIntegration.ts",
     "test:automation": "vitest run packages/bim/core/src/automation/ModelOperations.test.ts packages/bim/core/src/automation/AssemblyAutomation.test.ts apps/mcp/src/integration.test.ts apps/mcp/src/stdio.test.ts apps/mcp/src/remote.test.ts",
-    "test:browser-chat": "vitest run apps/web/src/features/bim/localChatCommand.test.ts apps/web/src/features/bim/localChatAssemblyCommand.test.ts apps/web/src/features/bim/localChatPieceTarget.test.ts apps/web/src/features/bim/assistantDockLayout.test.ts",
+    "test:browser-chat": "vitest run apps/web/src/features/bim/localChatCommand.test.ts apps/web/src/features/bim/localChatLineCommand.test.ts apps/web/src/features/bim/localChatAssemblyCommand.test.ts apps/web/src/features/bim/localChatPieceTarget.test.ts apps/web/src/features/bim/assistantDockLayout.test.ts",
     "automation:demo": "node --import tsx apps/mcp/src/demo.ts",
     "mcp:start": "node --import tsx apps/mcp/src/main.ts",
     "mcp:deploy": "npx wrangler@4.158.0 deploy --config apps/mcp/wrangler.jsonc",
