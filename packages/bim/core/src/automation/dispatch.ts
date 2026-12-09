@@ -1,5 +1,5 @@
 import { toolSchemas, type ToolName, type OperationResult } from "../../../../contracts/src/automation";
-import type { ModelOperations, Proposal, CommandsProposal, LineProposal } from "./ModelOperations";
+import type { ModelOperations, Proposal, CommandsProposal, LineProposal, CircleProposal } from "./ModelOperations";
 import type { AssemblyProposal } from "./AssemblyAutomation";
 
 /** Browser owns approval. Agent never receives a bypass flag. */
@@ -7,6 +7,7 @@ export function createOperationDispatcher(ops: ModelOperations, approve: (summar
   let proposal: Proposal | undefined;
   let commandsProposal: CommandsProposal | undefined;
   let lineProposal: LineProposal | undefined;
+  let circleProposal: CircleProposal | undefined;
   let assemblyProposal: AssemblyProposal | undefined;
   return async (tool: ToolName, args: unknown): Promise<OperationResult> => {
     try {
@@ -29,7 +30,7 @@ export function createOperationDispatcher(ops: ModelOperations, approve: (summar
           break;
         }
         case "prepare_assembly_operation":
-          proposal = undefined; commandsProposal = undefined; lineProposal = undefined;
+          proposal = undefined; commandsProposal = undefined; lineProposal = undefined; circleProposal = undefined;
           assemblyProposal = ops.prepareAssembly(toolSchemas.prepare_assembly_operation.parse(a).request);
           data = assemblyProposal;
           break;
@@ -46,12 +47,12 @@ export function createOperationDispatcher(ops: ModelOperations, approve: (summar
         case "prepare_operation":
           assemblyProposal = undefined;
           commandsProposal = undefined;
-          lineProposal = undefined;
+          lineProposal = undefined; circleProposal = undefined;
           proposal = ops.prepare(toolSchemas.prepare_operation.parse(a).request); data = proposal; break;
         case "prepare_commands":
           assemblyProposal = undefined;
           proposal = undefined;
-          lineProposal = undefined;
+          lineProposal = undefined; circleProposal = undefined;
           commandsProposal = ops.prepareCommands(toolSchemas.prepare_commands.parse(a).commands);
           data = commandsProposal;
           break;
@@ -74,6 +75,7 @@ export function createOperationDispatcher(ops: ModelOperations, approve: (summar
         }
         case "prepare_line": {
           assemblyProposal = undefined; commandsProposal = undefined; proposal = undefined;
+          circleProposal = undefined;
           lineProposal = ops.prepareLine(toolSchemas.prepare_line.parse(a).start,
             toolSchemas.prepare_line.parse(a).end);
           data = lineProposal;
@@ -87,6 +89,24 @@ export function createOperationDispatcher(ops: ModelOperations, approve: (summar
           lineProposal = undefined; // Approval is one-shot and always browser-owned.
           if (!await approve(summary)) throw new Error("User declined CAD LINE");
           data = ops.confirmLine(proposalId);
+          break;
+        }
+        case "prepare_circle": {
+          assemblyProposal = undefined; commandsProposal = undefined; proposal = undefined;
+          lineProposal = undefined;
+          const input = toolSchemas.prepare_circle.parse(a);
+          circleProposal = ops.prepareCircle(input.center, input.radius, input.plane ?? "XY");
+          data = circleProposal;
+          break;
+        }
+        case "confirm_circle": {
+          const { proposalId } = toolSchemas.confirm_circle.parse(a);
+          if (!circleProposal || circleProposal.id !== proposalId)
+            throw new Error("Prepare CAD CIRCLE in this session first");
+          const summary = circleProposal;
+          circleProposal = undefined; // Only the browser can approve the one-shot proposal.
+          if (!await approve(summary)) throw new Error("User declined CAD CIRCLE");
+          data = ops.confirmCircle(proposalId);
           break;
         }
         case "select_pieces":
