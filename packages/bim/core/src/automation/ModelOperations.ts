@@ -17,6 +17,15 @@ export interface CommandsProposal {
   copyCount: number;
   units: "mm";
 }
+/** A CAD line in world XYZ, queued for explicit human approval. */
+export interface LineProposal {
+  id: string;
+  operation: "create_cad_line";
+  start: Vec;
+  end: Vec;
+  layerId: string;
+  units: "mm";
+}
 export interface ObjectQuery {
   ids?: readonly string[];
   search?: string;
@@ -37,6 +46,8 @@ export interface ModelObjectSummary {
 }
 export interface OperationPorts {
   sync(): void;
+  /** Refresh native CAD line geometry in Model Space after mutations/Undo/Redo. */
+  syncCadLines?(): void;
   getSelection(): string[];
   setSelection(ids: string[]): void;
   /** The INSTANCIAS tree stores assembly identities separately from piece IDs. */
@@ -60,6 +71,7 @@ export class ModelOperations {
   private readonly ports: OperationPorts;
   private pending = new Map<string, { proposal: Proposal; fingerprint: string; expires: number }>();
   private pendingCommands: { proposal: CommandsProposal; fingerprint: string; expires: number } | null = null;
+  private pendingLine: { proposal: LineProposal; fingerprint: string; expires: number } | null = null;
   readonly audit: { operation: string; success: boolean; message?: string }[] = [];
   private readonly assemblyCommands: AssemblyAutomation;
   constructor(model: DesignModel, history: CadHistoryController, ports: OperationPorts) {
@@ -112,6 +124,7 @@ export class ModelOperations {
   prepareAssembly(request: AssemblyChangeRequest) {
     this.pending.clear();
     this.pendingCommands = null;
+    this.pendingLine = null;
     return this.assemblyCommands.prepare(request);
   }
   confirmAssembly(proposalId: string) { return this.assemblyCommands.confirm(proposalId); }
@@ -252,6 +265,7 @@ export class ModelOperations {
     this.ports.assertReady();
     this.assemblyCommands.invalidate();
     this.pendingCommands = null;
+    this.pendingLine = null;
     const source = this.editable(request.id);
     const before = structuredClone(source.transform);
     const targets = this.targetsForRequest(request, before);
@@ -270,6 +284,7 @@ export class ModelOperations {
   prepareCommands(requests: readonly ChangeRequest[]): CommandsProposal {
     this.ports.assertReady();
     this.assemblyCommands.invalidate();
+    this.pendingLine = null;
     if (!Array.isArray(requests) || requests.length < 1 || requests.length > 12)
       throw new Error("Command sequence must contain 1–12 operations");
     const staged = new Map<string, Transform>();
@@ -444,6 +459,82 @@ export class ModelOperations {
       return { affectedIds: move ? [source.id] : records.map(r => r.id) };
     } catch (error) { this.log(p.operation, false, String(error)); throw error; }
   }
-  undo() { this.ports.assertReady(); this.pending.clear(); this.pendingCommands = null; this.assemblyCommands.invalidate(); const changed = this.history.undo(); this.log("undo", changed); return { changed }; }
-  redo() { this.ports.assertReady(); this.pending.clear(); this.pendingCommands = null; this.assemblyCommands.invalidate(); const changed = this.history.redo(); this.log("redo", changed); return { changed }; }
+
+  /** Prepare a real CAD line; previews never mutate the model or the renderer. */
+  prepareLine(start: Vec, end: Vec): LineProposal {
+    this.ports.assertReady();
+    finite(start);
+    finite(end);
+    if ([start.x, start.y, start.z, end.x, end.y, end.z]
+      .some(value => Math.abs(value) > 1_000_000))
+      throw new Error("CAD LINE coordinates must stay within ±1,000,000 mm");
+    if (vector(start).distanceToSquared(vector(end)) <= 1e-12)
+      throw new Error("CAD LINE start and end must be different");
+    const layerId = this.model.layers.activeLayerId;
+    const layer = this.model.layers.get(layerId);
+    if (!layer || layer.locked || !layer.visible)
+      throw new Error("The active CAD layer must exist, be visible and unlocked");
+    this.pending.clear();
+    this.pendingCommands = null;
+    this.assemblyCommands.invalidate();
+    const proposal: LineProposal = {
+      id: crypto.randomUUID(),
+      operation: "create_cad_line",
+      start: structuredClone(start), end: structuredClone(end), layerId, units: "mm",
+    };
+    this.pendingLine = {
+      proposal: structuredClone(proposal), fingerprint: this.fingerprint(),
+      expires: Date.now() + 120_000,
+    };
+    return structuredClone(proposal);
+  }
+
+  /** Commit the approved line through the same CAD registry and shared history as manual LINE. */
+  confirmLine(proposalId: string) {
+    this.ports.assertReady();
+    const pending = this.pendingLine;
+    this.pendingLine = null; // Reject replay even when an operation fails.
+    if (!pending || pending.proposal.id !== proposalId || pending.expires < Date.now())
+      throw new Error("CAD LINE proposal missing or expired; prepare again");
+    if (pending.fingerprint !== this.fingerprint()
+      || pending.proposal.layerId !== this.model.layers.activeLayerId)
+      throw new Error("Model or active layer changed; prepare CAD LINE again");
+    const record = {
+      id: crypto.randomUUID(), layerId: pending.proposal.layerId,
+      start: { ...pending.proposal.start }, end: { ...pending.proposal.end },
+    };
+    const sync = () => this.ports.syncCadLines?.();
+    const apply = () => {
+      if (this.model.cadLines.get(record.id)) throw new Error("CAD LINE id already exists");
+      this.model.registerCadLine(record);
+      try { sync(); }
+      catch (error) {
+        this.model.removeCadLine(record.id);
+        try { sync(); } catch { /* Restore model first; surface original failure. */ }
+        throw error;
+      }
+    };
+    const revert = () => {
+      if (!this.model.cadLines.get(record.id)) throw new Error("CAD LINE no longer exists");
+      this.model.removeCadLine(record.id);
+      try { sync(); }
+      catch (error) {
+        this.model.registerCadLine(record);
+        try { sync(); } catch { /* Restore model first; surface original failure. */ }
+        throw error;
+      }
+    };
+    try {
+      apply();
+      this.history.recordOperation("LINE", revert, apply);
+      this.log("create_cad_line", true);
+      return { lineId: record.id, affectedIds: [record.id], start: record.start, end: record.end, units: "mm" as const };
+    } catch (error) {
+      this.log("create_cad_line", false, String(error));
+      throw error;
+    }
+  }
+
+  undo() { this.ports.assertReady(); this.pending.clear(); this.pendingCommands = null; this.pendingLine = null; this.assemblyCommands.invalidate(); const changed = this.history.undo(); this.log("undo", changed); return { changed }; }
+  redo() { this.ports.assertReady(); this.pending.clear(); this.pendingCommands = null; this.pendingLine = null; this.assemblyCommands.invalidate(); const changed = this.history.redo(); this.log("redo", changed); return { changed }; }
 }
