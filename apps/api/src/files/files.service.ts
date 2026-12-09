@@ -26,6 +26,8 @@ import {
   type FileKey,
 } from './private-file-store.js';
 
+import { readFilesTransactionTimeout } from './transaction-timeout.js';
+
 const fileFields = {
   id: true,
   name: true,
@@ -54,19 +56,11 @@ export class FilesService implements OnApplicationBootstrap {
   constructor(private readonly store: PrivateFileStore) {}
 
   // El bloqueo por archivo abarca la escritura, fsync y la confirmación.
-  private readonly writeTimeout = Number(
-    process.env.FILES_TRANSACTION_TIMEOUT_MS ?? 30000,
+  private readonly writeTimeout = readFilesTransactionTimeout(
+    process.env.FILES_TRANSACTION_TIMEOUT_MS,
   );
 
   async onApplicationBootstrap() {
-    if (
-      !Number.isSafeInteger(this.writeTimeout) ||
-      this.writeTimeout < 1 ||
-      this.writeTimeout > 2147483647
-    )
-      throw new Error(
-        'FILES_TRANSACTION_TIMEOUT_MS debe estar entre 1 y 2147483647.',
-      );
     if (process.env.FILES_STORAGE_DIR) {
       try {
         await this.reconcile();

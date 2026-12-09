@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import * as bcrypt from 'bcrypt';
 import { expect, it, vi } from 'vitest';
 import {
+  checkApprovalSchema,
   reapplyApprovalMigrations,
   startApprovalPostgresFromF1A,
 } from './support/approval-postgres.fixture.js';
@@ -121,6 +122,7 @@ it.skipIf(process.env.APPROVAL_POSTGRES_TEST !== '1')(
         true,
       );
       expect(await versions()).toEqual(persistedVersions);
+      checkApprovalSchema(fixture);
     } finally {
       try {
         await db?.$disconnect();

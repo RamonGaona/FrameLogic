@@ -53,6 +53,13 @@ describe.skipIf(process.env.APPROVAL_POSTGRES_TEST !== '1')(
       vi.stubEnv('APPROVAL_OPERATOR_IDS', operators.join(','));
       ({ prisma } = await import('@framelogic/database'));
       await seedApprovalOperators(prisma, fixture.database, password);
+      // Verificar el valor inicial antes de que los casos de revocación lo cambien.
+      const versions = await prisma.user.findMany({
+        select: { tokenVersion: true },
+      });
+      expect(versions.map((user) => user.tokenVersion)).toEqual(
+        operators.map(() => 0),
+      );
       const { AppModule } = await import('../src/app.module.js');
       const module = await Test.createTestingModule({
         imports: [AppModule],
@@ -138,7 +145,6 @@ describe.skipIf(process.env.APPROVAL_POSTGRES_TEST !== '1')(
       expect(seeded.map((user) => user.id)).toEqual(
         expect.arrayContaining([...operators]),
       );
-      expect(seeded.every((user) => user.tokenVersion === 0)).toBe(true);
       const owner = seeded.find((user) => user.id === operators[0]);
       expect(owner?.projects).toEqual([project]);
       expect(project.files).toHaveLength(1);

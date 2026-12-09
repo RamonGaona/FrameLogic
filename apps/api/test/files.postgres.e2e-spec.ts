@@ -1,3 +1,5 @@
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { request as httpRequest } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -5,6 +7,7 @@ import {
   mkdtemp,
   mkdir,
   readFile,
+  readdir,
   rm,
   writeFile,
   lstat,
@@ -20,6 +23,7 @@ import {
   operatorEmail,
   seedApprovalOperators,
   startApprovalPostgres,
+  waitFor,
 } from './support/approval-postgres.fixture.js';
 import type { FilesService } from '../src/files/files.service.js';
 import type { PrivateFileStore } from '../src/files/private-file-store.js';
@@ -318,7 +322,7 @@ describe.skipIf(process.env.APPROVAL_POSTGRES_TEST !== '1')(
       expect(body.name).toBe('planos/sección.pdf');
       expect((await readFile(physical(body.id))).length).toBe(16 * 1024 * 1024);
       await del(body.id).expect(200);
-    });
+    }, 45_000);
 
     it('no retira una subida en curso durante una reconciliación paralela', async () => {
       const client = db!;
@@ -499,6 +503,189 @@ describe.skipIf(process.env.APPROVAL_POSTGRES_TEST !== '1')(
         disk.mockRestore();
       }
     }, 45000);
+
+    it.each(['subida', 'eliminación'] as const)(
+      'si confirma primero la %s, conserva el contrato y los bytes',
+      async (first) => {
+        const client = db!;
+        const project = await http
+          .post('/projects')
+          .auth(owner, { type: 'bearer' })
+          .send({ name: 'Carrera ' + first })
+          .expect(201);
+        const id: string = project.body.id;
+        const path = '/projects/' + id;
+        const control = await upload()
+          .attach('file', bytes, 'control')
+          .expect(201);
+        const diskFiles = async () =>
+          (await readdir(root, { recursive: true, withFileTypes: true }))
+            .filter((entry) => !entry.isDirectory())
+            .map((entry) => join(entry.parentPath, entry.name))
+            .sort();
+        const before = await diskFiles();
+        const post = () =>
+          http
+            .post(path + '/files')
+            .auth(owner, { type: 'bearer' })
+            .attach('file', bytes, 'carrera')
+            .then((res) => res);
+        const remove = () =>
+          http
+            .delete(path)
+            .auth(owner, { type: 'bearer' })
+            .then((res) => res);
+        let posting: ReturnType<typeof post> | undefined;
+        let deleting: ReturnType<typeof remove> | undefined;
+
+        async function waitingBehind(blocker: number, verb: string) {
+          let pid = 0;
+          await waitFor(
+            async () => {
+              const rows = await client.$queryRaw<{ pid: number }[]>`
+              SELECT pid FROM pg_stat_activity WHERE datname = current_database()
+              AND query LIKE ${verb + '%'} AND ${blocker}::integer = ANY(pg_blocking_pids(pid))
+            `;
+              pid = rows[0]?.pid ?? 0;
+              return pid !== 0;
+            },
+            5_000,
+            'No se observó ' + verb + ' esperando al PID ' + blocker,
+          );
+          return pid;
+        }
+
+        try {
+          // El candado de coordinación se libera al salir de esta transacción.
+          // Ambas solicitudes ya están en cola en backends distintos para entonces.
+          await client.$transaction(
+            async (tx) => {
+              const [gate] = await tx.$queryRaw<{ pid: number }[]>`
+              SELECT pg_backend_pid() AS pid FROM "Project" WHERE id = ${id} FOR UPDATE
+            `;
+              if (first === 'subida') {
+                posting = post();
+                const insertPid = await waitingBehind(gate.pid, 'INSERT');
+                deleting = remove();
+                await waitingBehind(insertPid, 'DELETE');
+              } else {
+                deleting = remove();
+                const deletePid = await waitingBehind(gate.pid, 'DELETE');
+                posting = post();
+                await waitingBehind(deletePid, 'INSERT');
+              }
+            },
+            { timeout: 20_000 },
+          );
+        } finally {
+          await Promise.allSettled([posting, deleting]);
+        }
+        const uploaded = (await posting)!;
+        const deleted = (await deleting)!;
+        const where = { projectId: id };
+        if (first === 'subida') {
+          expect(uploaded.status).toBe(201);
+          expect(deleted.status).toBe(409);
+          expect(deleted.body).toEqual({
+            message:
+              'No se puede eliminar el proyecto porque contiene archivos.',
+          });
+          await get(path).expect(200, project.body);
+          expect(await client.file.findMany({ where })).toEqual([
+            expect.objectContaining({
+              id: uploaded.body.id,
+              projectId: id,
+              name: 'carrera',
+              size: bytes.length,
+            }),
+          ]);
+          expect(
+            (await get('/files/' + uploaded.body.id).expect(200)).body,
+          ).toEqual(bytes);
+          expect(
+            await readFile(
+              join(root, 'projects', id, 'files', uploaded.body.id),
+            ),
+          ).toEqual(bytes);
+          await del(uploaded.body.id).expect(200);
+        } else {
+          expect(deleted.status).toBe(200);
+          expect(deleted.body).toEqual({ success: true });
+          expect(uploaded.status).toBe(404);
+          expect(uploaded.body).toEqual(missing);
+          expect(await client.project.count({ where: { id } })).toBe(0);
+          expect(await client.file.count({ where })).toBe(0);
+        }
+        expect(await diskFiles()).toEqual(before);
+        expect(
+          (await get('/files/' + control.body.id).expect(200)).body,
+        ).toEqual(bytes);
+        await del(control.body.id).expect(200);
+      },
+      30_000,
+    );
+
+    it('rechaza al construir la API un plazo inválido antes de la reconciliación', async () => {
+      const { AppModule } = await import('../src/app.module.js');
+      const previous = process.env.FILES_TRANSACTION_TIMEOUT_MS;
+      vi.stubEnv('FILES_TRANSACTION_TIMEOUT_MS', '0');
+      try {
+        await expect(
+          Test.createTestingModule({ imports: [AppModule] }).compile(),
+        ).rejects.toThrow('FILES_TRANSACTION_TIMEOUT_MS');
+      } finally {
+        vi.stubEnv('FILES_TRANSACTION_TIMEOUT_MS', previous);
+      }
+    });
+
+    it('el CLI valida el plazo antes de recorrer el volumen y acepta el predeterminado', async () => {
+      const cli = fileURLToPath(
+        new URL('../dist/files/reconcile.js', import.meta.url),
+      );
+      const empty = await mkdtemp(join(tmpdir(), 'framelogic-cli-'));
+      let isolated:
+        Awaited<ReturnType<typeof startApprovalPostgres>> | undefined;
+      const run = (value?: string) => {
+        const config: NodeJS.ProcessEnv = {
+          ...process.env,
+          DATABASE_URL: isolated!.url,
+          FILES_STORAGE_DIR: empty,
+        };
+        if (value === undefined) delete config.FILES_TRANSACTION_TIMEOUT_MS;
+        else config.FILES_TRANSACTION_TIMEOUT_MS = value;
+        const child = spawnSync(process.execPath, [cli], {
+          env: config,
+          windowsHide: true,
+          timeout: 10_000,
+        });
+        if (child.error) throw child.error;
+        return child.status;
+      };
+      try {
+        isolated = await startApprovalPostgres();
+        await writeFile(
+          join(empty, '.framelogic-volume'),
+          process.env.FILES_VOLUME_ID!,
+        );
+        expect(run('0')).toBe(1);
+        expect(await readdir(empty)).toEqual(['.framelogic-volume']);
+        const dir = join(empty, 'projects', projectId, 'files');
+        await mkdir(dir, { recursive: true });
+        const orphan = join(dir, randomUUID());
+        await writeFile(orphan, bytes);
+        expect(run('-1')).toBe(1);
+        expect(await readFile(orphan)).toEqual(bytes);
+        expect(run()).toBe(0);
+        expect(await readdir(dir)).toEqual([]);
+        expect(run('2000')).toBe(0);
+      } finally {
+        try {
+          isolated?.stop();
+        } finally {
+          await rm(empty, { recursive: true, force: true });
+        }
+      }
+    }, 60_000);
 
     it('reconcilia huérfanos y reporta filas sin binario', async () => {
       const orphan = randomUUID();

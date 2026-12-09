@@ -73,7 +73,19 @@ jobs:
           APPROVAL_POSTGRES_TEST: '1'
         run: |
           docker pull postgres:16
-          npm run test:e2e --workspace api
+          npm run test:e2e --workspace api -- --sequence.shuffle.tests --sequence.seed 20261207
+
+      - name: Validate backend schema
+        working-directory: packages/database
+        run: npm exec --offline -- prisma validate --config prisma7.config.ts
+
+      - name: Lint API
+        run: npm run lint --workspace api
+
+      - name: Run backend HTTP collection
+        run: |
+          npm install --prefix "$RUNNER_TEMP/f1e-newman" --no-audit --no-fund newman@6.2.3
+          node apps/api/test/run-auth-postman.mjs --newman "$RUNNER_TEMP/f1e-newman/node_modules/newman"
 
       - name: Exact STEP geometric snapping regression
         run: npm run test:geometric-snaps

@@ -58,6 +58,34 @@ function localPrismaCli(): string {
   return cli;
 }
 
+export function checkApprovalSchema(
+  fixture: Awaited<ReturnType<typeof startApprovalPostgres>>,
+) {
+  if (!repeatDeploy.has(fixture))
+    throw new Error('Fixture de PostgreSQL desconocido');
+  run(
+    process.execPath,
+    [
+      localPrismaCli(),
+      'migrate',
+      'diff',
+      '--config',
+      'prisma7.config.ts',
+      '--from-config-datasource',
+      '--to-schema',
+      'prisma/schema.prisma',
+      '--exit-code',
+    ],
+    {
+      ...systemEnvironment(),
+      DATABASE_URL: fixture.url,
+      DOTENV_CONFIG_PATH: devNull,
+    },
+    'la comparación de la base migrada con el esquema Prisma',
+    databaseDir,
+  );
+}
+
 function systemEnvironment(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const key of [
