@@ -1,4 +1,6 @@
 import { DesignModel } from "@framelogic/domain";
+import { Scene } from "three";
+import { CadCircleSceneController } from "../design/CadCircleSceneController";
 import { CadHistoryController } from "../interaction/CadHistoryController";
 import type { DesignSceneController } from "../design/DesignSceneController";
 import type { DesignSelectionController } from "../interaction/DesignSelectionController";
@@ -7,6 +9,7 @@ import { ModelOperations } from "./ModelOperations";
 /** Reproducible numeric fixture, no STEP file or GPU required. Not loaded into user projects. */
 export function createAutomationFixture() {
   const model = new DesignModel();
+  const circleScene = new CadCircleSceneController(new Scene(), model);
   const asset = model.registerAsset({ id: "fixture-asset", name: "REC1500", format: "IFC" });
   const definition = model.registerPieceDefinition({ id: "fixture-definition", code: "REC1500", name: "REC1500", geometryAssetId: asset.id,
     classification: "fixture", tags: ["material:steel"],
@@ -20,6 +23,8 @@ export function createAutomationFixture() {
   let selectedAssemblies: string[] = [];
   const ports = {
     sync: () => {},
+    circleScene,
+    clearGeometryQueryCache: () => {},
     getSelection: () => [...selected],
     setSelection: (ids: string[]) => { selected = [...ids]; selectedAssemblies = []; },
     getSelectedAssemblyIds: () => [...selectedAssemblies],
@@ -29,5 +34,5 @@ export function createAutomationFixture() {
   const history = new CadHistoryController(model, { sync: ports.sync } as unknown as DesignSceneController,
     { setSelection:ports.setSelection } as unknown as DesignSelectionController);
   const operations = new ModelOperations(model, history, ports);
-  return { model, history, ports, operations };
+  return { model, history, ports, operations, circleScene };
 }
