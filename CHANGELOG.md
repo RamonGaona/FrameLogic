@@ -15,6 +15,14 @@ Este archivo registra los cambios relevantes de cada versión visible de FrameLo
 
 ---
 
+## v0.1.223 — 2026-12-09 (crear círculos CAD desde Chat y MCP)
+
+- **Chat:** admite «crea circulo de radio 10000 en 0,0,0» y variantes con tildes, paréntesis, diámetro y plano global opcional XY/XZ/YZ. Sin plano especificado se propone XY global, siempre visible antes de crear. «Crea círculo» activa la herramienta CIRCLE manual con SNAP.
+- **Geometría nativa:** el botón «Crear círculo» es la aprobación explícita para registrar una entidad `CadCircle` con centro, radio y ejes propios en el controlador que ya utiliza CIRCLE, sin discretizarla en segmentos LINE. Se conserva en archivos `.flproject`, con Undo/Redo y comprobación de capas y coordenadas.
+- **MCP:** `prepare_circle` y `confirm_circle` utilizan el motor compartido; el agente requiere confirmación adicional en el navegador. Los contratos son estrictos, las propuestas caducan y se invalidan cuando cambia el modelo.
+- **Pruebas y documentación:** nuevos tests de parser y del modelo/escena, con rechazo de aprobación, límites, planos, Undo/Redo y obsolescencia. Se añade el escenario AC-12 de aceptación interactiva a la matriz y se documentan límites en el chat.
+- **Pendiente:** validar creación, selección, presentación y guardado/reapertura visual en la web desplegada antes de declarar aceptación de AC-12. No se altera la geometría STEP/DWG ni el funcionamiento de Paper Space.
+
 ## v0.1.222 — 2026-12-09 (unidades correctas de líneas CAD en INSTANCIAS)
 
 - **Error detectado en navegador:** en la v0.1.221, el chat creó correctamente una línea CAD de 2000 mm, pero el árbol de ENTIDADES CAD la rotuló incorrectamente «2000 m». El registro guarda coordenadas milimétricas correctas; el defecto era exclusivamente el sufijo mostrado.
