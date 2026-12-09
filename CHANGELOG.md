@@ -15,6 +15,13 @@ Este archivo registra los cambios relevantes de cada versión visible de FrameLo
 
 ---
 
+## v0.1.222 — 2026-12-09 (unidades correctas de líneas CAD en INSTANCIAS)
+
+- **Error detectado en navegador:** en la v0.1.221, el chat creó correctamente una línea CAD de 2000 mm, pero el árbol de ENTIDADES CAD la rotuló incorrectamente «2000 m». El registro guarda coordenadas milimétricas correctas; el defecto era exclusivamente el sufijo mostrado.
+- **Corrección:** las filas de LÍNEAS en INSTANCIAS calculan y presentan la longitud física en `mm`, igual que la unidad canónica del Model Space. No hay conversión ni reescalado de geometría o del proyecto.
+- **Pruebas:** casos de regresión para segmento de 2000 mm, longitud tridimensional y precisión a 0,001 mm, ejecutados dentro de `test:instance-tree`.
+- **Pendiente visual:** la línea de 2000 mm quedó registrada como una entidad real, pero no se distinguió con claridad en el encuadre 3D del navegador de prueba. Verificar cámara/zoom y visibilidad por separado antes de dar por aprobada la visualización.
+
 ## v0.1.221 — 2026-12-09 (confirmación explícita de LINE en chat local)
 
 - **Interacción verificada:** la prueba real de v0.1.220 confirmó que el chat activa LINE y prepara correctamente el segmento (0,0,0) → (2000,0,0), pero el navegador de automatización rechazó el diálogo nativo posterior a «Revisar y aplicar»; no se generó una línea en esa prueba. Este resultado no demuestra por sí solo un fallo con aprobación manual humana.
