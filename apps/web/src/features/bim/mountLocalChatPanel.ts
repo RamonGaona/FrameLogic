@@ -1,12 +1,13 @@
 import { createOperationDispatcher, type PrecisionBimCoreInstance } from "@framelogic/bim-core";
 import { parseLocalChatCommand, parseLocalChatScript, type ChatPiece } from "./localChatCommand";
 import { parseLocalChatLineCommand } from "./localChatLineCommand";
+import { parseLocalChatCircleCommand } from "./localChatCircleCommand";
 import { resolveChatPieceTarget } from "./localChatPieceTarget";
 import { parseLocalAssemblyCommand } from "./localChatAssemblyCommand";
 import "./localChatPanel.css";
 import { getOrCreateAssistantDock, releaseAssistantDock, syncAssistantDockLayout } from "./assistantDockLayout";
 
-type Core = Pick<PrecisionBimCoreInstance, "automation" | "designSelection" | "getCadSelectionState" | "subscribeCadSelection" | "startLineCommand">;
+type Core = Pick<PrecisionBimCoreInstance, "automation" | "designSelection" | "getCadSelectionState" | "subscribeCadSelection" | "startLineCommand" | "startCircleCommand">;
 type LocalEngine = {
   chat: { completions: { create(input: {
     messages: Array<{ role: "system" | "user"; content: string }>;
@@ -147,6 +148,8 @@ export function mountLocalChatPanel(core: Core): () => void {
     "• «Dibuja una línea» activa la herramienta LINE para elegir puntos en Model Space.",
     "• «Dibuja una línea de 2000 mm en X desde el origen» prepara un tramo exacto en XYZ global.",
     "• «Dibuja una línea desde (0,0,0) hasta (2000,0,0)» prepara una línea con dos puntos.",
+    "• «Crea círculo de radio 10000 en 0,0,0» prepara un círculo en plano XY global; también admite XZ/YZ.",
+    "• «Crea círculo» activa la herramienta CIRCLE interactiva.",
     "• «Muestra los ejes de esta pieza» (selecciona una pieza).",
     "• «Copia esta pieza 4 veces cada 1500 mm en X».",
     "• «Lista los ensambles» o «Qué ensamble está seleccionado».",
@@ -173,11 +176,15 @@ export function mountLocalChatPanel(core: Core): () => void {
       copyCount?: number;
       start?: { x: number; y: number; z: number };
       end?: { x: number; y: number; z: number };
-      layerId?: string };
+      layerId?: string;
+      center?: { x: number; y: number; z: number };
+      radius?: number;
+      plane?: "XY" | "XZ" | "YZ" };
     const isBatch = preview.operation === "commands" && Array.isArray(preview.steps);
     const isAssembly = Boolean(preview.assemblyId && Array.isArray(preview.previewPositions));
     const isLine = preview.operation === "create_cad_line" && Boolean(preview.start && preview.end);
-    if (!preview.id || (!isLine && !isBatch && !isAssembly && !Array.isArray(preview.targets)))
+    const isCircle = preview.operation === "create_cad_circle" && Boolean(preview.center && preview.radius);
+    if (!preview.id || (!isLine && !isCircle && !isBatch && !isAssembly && !Array.isArray(preview.targets)))
       throw new Error("El motor no devolvió una propuesta válida.");
     invalidatePreview();
     if (isLine) {
@@ -186,6 +193,13 @@ export function mountLocalChatPanel(core: Core): () => void {
         + "Final XYZ: " + JSON.stringify(preview.end) + " mm\n"
         + "Capa: " + preview.layerId
         + "\nPulsa «Crear línea» para confirmar la operación. Caduca en 2 minutos; admite Undo.");
+    } else if (isCircle) {
+      appendMessage("assistant", "Propuesta de CIRCLE (sin cambios):\n"
+        + "Centro XYZ: " + JSON.stringify(preview.center) + " mm\n"
+        + "Radio: " + preview.radius + " mm\n"
+        + "Plano global: " + (preview.plane ?? "XY") + "\n"
+        + "Capa: " + preview.layerId
+        + "\nPulsa «Crear círculo» para confirmar. Caduca en 2 minutos; admite Undo.");
     } else if (isAssembly) {
       const d = preview.displacement!;
       const sample = preview.previewPositions!;
@@ -220,7 +234,7 @@ export function mountLocalChatPanel(core: Core): () => void {
     actions.className = "framelogic-chat-preview-actions";
     const apply = document.createElement("button");
     apply.type = "button";
-    apply.textContent = isLine ? "Crear línea" : "Revisar y aplicar";
+    apply.textContent = isLine ? "Crear línea" : isCircle ? "Crear círculo" : "Revisar y aplicar";
     const cancel = document.createElement("button");
     cancel.type = "button";
     cancel.textContent = "Cancelar";
@@ -238,11 +252,18 @@ export function mountLocalChatPanel(core: Core): () => void {
       apply.disabled = true;
       cancel.disabled = true;
       try {
-        if (isLine) {
-          // The user's explicit "Crear línea" click is the required local approval.
-          // MCP requests still use the separate dispatcher and browser confirmation.
-          const created = core.automation.confirmLine(preview.id!);
-          appendMessage("assistant", "Línea CAD creada: " + created.lineId + ". Puedes escribir «deshacer».");
+        if (isLine || isCircle) {
+          // This explicit creation click is the local approval for CAD geometry.
+          // Remote MCP requests still require a separate browser confirmation.
+          if (isCircle) {
+            const created = core.automation.confirmCircle(preview.id!);
+            appendMessage("assistant", "Círculo CAD creado: " + created.circleId
+              + " · R " + created.radius + " mm · plano " + created.plane
+              + ". Puedes escribir «deshacer».");
+          } else {
+            const created = core.automation.confirmLine(preview.id!);
+            appendMessage("assistant", "Línea CAD creada: " + created.lineId + ". Puedes escribir «deshacer».");
+          }
         } else {
           const answer = await dispatch(isAssembly ? "confirm_assembly_operation"
             : isBatch ? "confirm_commands" : "confirm_operation", { proposalId: preview.id! });
@@ -302,6 +323,31 @@ export function mountLocalChatPanel(core: Core): () => void {
         start: lineCommand.start, end: lineCommand.end,
       });
       if (!result.ok) throw new Error(result.error || "No se pudo preparar la línea.");
+      showPreview(result.data);
+      return;
+    }
+    const circleCommand = parseLocalChatCircleCommand(input);
+    if (circleCommand) {
+      if (circleCommand.kind === "invalid_circle") {
+        appendMessage("assistant", circleCommand.message);
+        return;
+      }
+      if (circleCommand.kind === "start_circle") {
+        const started = core.startCircleCommand();
+        appendMessage("assistant", started
+          ? circleCommand.hint
+          : "No se pudo iniciar CIRCLE. Termina la herramienta o editor activo y vuelve a intentarlo.");
+        if (started) {
+          panel.hidden = true;
+          toggle.setAttribute("aria-expanded", "false");
+          updateDockLayout();
+        }
+        return;
+      }
+      const result = await dispatch("prepare_circle", {
+        center: circleCommand.center, radius: circleCommand.radius, plane: circleCommand.plane,
+      });
+      if (!result.ok) throw new Error(result.error || "No se pudo preparar el círculo.");
       showPreview(result.data);
       return;
     }
