@@ -1,11 +1,12 @@
 import { createOperationDispatcher, type PrecisionBimCoreInstance } from "@framelogic/bim-core";
 import { parseLocalChatCommand, parseLocalChatScript, type ChatPiece } from "./localChatCommand";
+import { parseLocalChatLineCommand } from "./localChatLineCommand";
 import { resolveChatPieceTarget } from "./localChatPieceTarget";
 import { parseLocalAssemblyCommand } from "./localChatAssemblyCommand";
 import "./localChatPanel.css";
 import { getOrCreateAssistantDock, releaseAssistantDock, syncAssistantDockLayout } from "./assistantDockLayout";
 
-type Core = Pick<PrecisionBimCoreInstance, "automation" | "designSelection" | "getCadSelectionState" | "subscribeCadSelection">;
+type Core = Pick<PrecisionBimCoreInstance, "automation" | "designSelection" | "getCadSelectionState" | "subscribeCadSelection" | "startLineCommand">;
 type LocalEngine = {
   chat: { completions: { create(input: {
     messages: Array<{ role: "system" | "user"; content: string }>;
@@ -143,6 +144,9 @@ export function mountLocalChatPanel(core: Core): () => void {
   const help = [
     "Puedes escribir:",
     "• «Lista las piezas» o «Resumen del modelo».",
+    "• «Dibuja una línea» activa la herramienta LINE para elegir puntos en Model Space.",
+    "• «Dibuja una línea de 2000 mm en X desde el origen» prepara un tramo exacto en XYZ global.",
+    "• «Dibuja una línea desde (0,0,0) hasta (2000,0,0)» prepara una línea con dos puntos.",",
     "• «Muestra los ejes de esta pieza» (selecciona una pieza).",
     "• «Copia esta pieza 4 veces cada 1500 mm en X».",
     "• «Lista los ensambles» o «Qué ensamble está seleccionado».",
@@ -166,13 +170,23 @@ export function mountLocalChatPanel(core: Core): () => void {
       targets?: Array<{ position: { x: number; y: number; z: number } }>;
       steps?: Array<{ operation: string; sourceId: string;
         targets: Array<{ position: { x: number; y: number; z: number } }> }>;
-      copyCount?: number };
+      copyCount?: number;
+      start?: { x: number; y: number; z: number };
+      end?: { x: number; y: number; z: number };
+      layerId?: string };
     const isBatch = preview.operation === "commands" && Array.isArray(preview.steps);
     const isAssembly = Boolean(preview.assemblyId && Array.isArray(preview.previewPositions));
-    if (!preview.id || (!isBatch && !isAssembly && !Array.isArray(preview.targets)))
+    const isLine = preview.operation === "create_cad_line" && Boolean(preview.start && preview.end);
+    if (!preview.id || (!isLine && !isBatch && !isAssembly && !Array.isArray(preview.targets)))
       throw new Error("El motor no devolvió una propuesta válida.");
     invalidatePreview();
-    if (isAssembly) {
+    if (isLine) {
+      appendMessage("assistant", "Propuesta de LINE (sin cambios):\n"
+        + "Inicio XYZ: " + JSON.stringify(preview.start) + " mm\n"
+        + "Final XYZ: " + JSON.stringify(preview.end) + " mm\n"
+        + "Capa: " + preview.layerId
+        + "\nRevisa y aplica para crear la línea. Caduca en 2 minutos; admite Undo.");
+    } else if (isAssembly) {
       const d = preview.displacement!;
       const sample = preview.previewPositions!;
       appendMessage("assistant", "Propuesta de ensamble (sin cambios):\n"
@@ -224,12 +238,14 @@ export function mountLocalChatPanel(core: Core): () => void {
       apply.disabled = true;
       cancel.disabled = true;
       try {
-        const answer = await dispatch(isAssembly ? "confirm_assembly_operation"
+        const answer = await dispatch(isLine ? "confirm_line" : isAssembly ? "confirm_assembly_operation"
           : isBatch ? "confirm_commands" : "confirm_operation", { proposalId: preview.id! });
         if (!answer.ok) throw new Error(answer.error || "No se pudo aplicar");
-        appendMessage("assistant", "Cambio aplicado con aprobación. Instancias afectadas:\n"
-          + JSON.stringify(answer.data?.affectedIds ?? [], null, 2)
-          + "\nPuedes escribir «deshacer».");
+        appendMessage("assistant", isLine
+          ? "Línea CAD creada: " + String(answer.data?.lineId ?? "") + ". Puedes escribir «deshacer»."
+          : "Cambio aplicado con aprobación. Instancias afectadas:\n"
+            + JSON.stringify(answer.data?.affectedIds ?? [], null, 2)
+            + "\nPuedes escribir «deshacer».");
       } catch (error) {
         appendMessage("assistant", "La propuesta no se aplicó: " + String(error instanceof Error ? error.message : error));
       } finally {
@@ -259,6 +275,31 @@ export function mountLocalChatPanel(core: Core): () => void {
   }
 
   async function handleCommand(input: string): Promise<void> {
+    const lineCommand = parseLocalChatLineCommand(input);
+    if (lineCommand) {
+      if (lineCommand.kind === "invalid_line") {
+        appendMessage("assistant", lineCommand.message);
+        return;
+      }
+      if (lineCommand.kind === "start_line") {
+        const started = core.startLineCommand();
+        appendMessage("assistant", started
+          ? lineCommand.hint
+          : "No se pudo iniciar LINE. Termina la herramienta o editor activo y vuelve a intentarlo.");
+        if (started) {
+          panel.hidden = true;
+          toggle.setAttribute("aria-expanded", "false");
+          updateDockLayout();
+        }
+        return;
+      }
+      const result = await dispatch("prepare_line", {
+        start: lineCommand.start, end: lineCommand.end,
+      });
+      if (!result.ok) throw new Error(result.error || "No se pudo preparar la línea.");
+      showPreview(result.data);
+      return;
+    }
     const { refs, lines } = getPieces(core);
     refreshPiecePicker();
     const target = currentTarget();
