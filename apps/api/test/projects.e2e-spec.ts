@@ -386,6 +386,13 @@ describe('Proyectos por HTTP', () => {
     ['get', '/projects/p/files'],
     ['get', '/files/f'],
     ['delete', '/files/f'],
+  ] as const)('protege Archivos en %s %s', async (method, url) => {
+    await http[method](url).expect(401, {
+      message: 'Se requiere un token de acceso.',
+    });
+  });
+
+  it.each([
     ['put', '/projects/p'],
     ['post', '/projects/p'],
     ['get', '/projects-extra'],
@@ -431,6 +438,21 @@ describe('Proyectos por HTTP', () => {
     ['GET', '/projects/p/files?audit=1'],
     ['GET', '/files/f'],
     ['DELETE', '/files/f'],
+  ] as const)(
+    'protege Archivos con destino relativo y absoluto en %s %s',
+    async (method, target) => {
+      for (const prefix of ['', 'http://127.0.0.1:' + loopbackPort]) {
+        const result = await sendToRequestTarget(method, prefix + target);
+        expect(receivedTarget).toBe(prefix + target);
+        expect(result.status).toBe(401);
+        expect(JSON.parse(result.text)).toEqual({
+          message: 'Se requiere un token de acceso.',
+        });
+      }
+    },
+  );
+
+  it.each([
     ['PUT', '/projects/p'],
     ['GET', '/outside/../projects'],
     ['GET', '/projects/p//'],

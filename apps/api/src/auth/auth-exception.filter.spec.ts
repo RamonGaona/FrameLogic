@@ -68,6 +68,24 @@ describe('AuthExceptionFilter', () => {
     ['GET', '/projects/p/files/'],
     ['GET', '/files/f'],
     ['DELETE', '/files/f'],
+    ['GET', 'http://example.test/projects/p/files'],
+    ['POST', 'http://example.test/projects/p/files/'],
+  ])('reconoce la ruta de archivos %s %s', (method, originalUrl) => {
+    const reply = vi
+      .spyOn(adapter, 'reply')
+      .mockImplementation(() => undefined);
+    filter.catch(
+      new HttpException('detalle privado', 400),
+      hostFor(method, originalUrl),
+    );
+    expect(reply).toHaveBeenCalledExactlyOnceWith(
+      response,
+      { message: 'La solicitud de archivos no es válida.' },
+      400,
+    );
+  });
+
+  it.each([
     ['POST', '/projects/id'],
     ['PATCH', '/projects'],
     ['DELETE', '/projects'],
@@ -76,8 +94,6 @@ describe('AuthExceptionFilter', () => {
     ['GET', '/projects//'],
     ['GET', '/projects/id//'],
     ['GET', '/health'],
-    ['GET', 'http://example.test/projects/p/files'],
-    ['POST', 'http://example.test/projects/p/files/'],
     ['PUT', 'http://example.test/projects/id'],
     ['GET', 'http://example.test/outside/../projects'],
     ['POST', 'http://example.test/auth/login'],
