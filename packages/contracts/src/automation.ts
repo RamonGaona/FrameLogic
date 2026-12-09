@@ -37,6 +37,9 @@ export const toolSchemas = {
   select_pieces: z.object({ ids: z.array(id).max(1000) }).strict(),
   prepare_operation: z.object({ request: changeSchema }).strict(),
   confirm_operation: z.object({ proposalId: id }).strict(),
+  /** Create exact CAD geometry only after browser confirmation. World XYZ, mm. */
+  prepare_line: z.object({ start: vec, end: vec }).strict(),
+  confirm_line: z.object({ proposalId: id }).strict(),
   /** Preview only: no commands are executed until confirm_commands approval. */
   prepare_commands: z.object({ commands: z.array(changeSchema).min(1).max(12) }).strict(),
   confirm_commands: z.object({ proposalId: id }).strict(),
