@@ -36,6 +36,7 @@ Estados de navegador: `Pendiente` = no existe evidencia reproducible; `Observado
 | AC-09 | Detalle circular y representación de aristas/ocultas | [Grips](../packages/bim/core/src/drawing/DrawingCircularDetailGrips.test.ts) | Pendiente | [Issue #84](https://github.com/RamonGaona/FrameLogic/issues/84) |
 | AC-10 | Piezas → Insertar (demo), usando tres STEP publicados | [Demo STEP](../tests/repositoryStepDemo.test.ts), [demo de línea](../tests/linePositionDemoIntegration.test.ts) | **No localizado** en inspección limitada | [Guía de demo](examples/STEP_LINE_DEMO.md); verificar pestaña Piezas |
 | AC-11 | Interfaz sin menús superpuestos, cambio de vistas y navegación | [Integración de visor](../tests/unifiedThreeModelSpaceIntegration.test.ts) | Pendiente | Pruebas visuales a distintas resoluciones todavía sin evidencia |
+| AC-12 | Chat: crear CIRCLE de radio 10000 mm en (0,0,0), plano XY; probar Undo/Redo y guardar/abrir | [Parser del chat](../apps/web/src/features/bim/localChatCircleCommand.test.ts), [automatización](../packages/bim/core/src/automation/ModelOperations.test.ts) | Pendiente | Ejecutar caso en navegador; CI no sustituye evidencia visual y persistencia de `.flproject` |
 
 **Sin estado de aceptación para funciones futuras:** ERP, cálculo estructural, BIM 4D y gestión multiusuario. Aparecen en el [roadmap](ROADMAP.md) como visión, no como módulos funcionales disponibles.
 
@@ -57,6 +58,7 @@ Usar una sesión y un proyecto de prueba (no datos de clientes). Antes de ejecut
 | AC-09 | Crear detalle circular, ajustar radio, guardar y reabrir | El recorte, referencias, vista y cotas se conservan; no aparecen aristas ajenas al recorte |
 | AC-10 | Ir a Piezas, localizar Insertar (demo); crear línea suficientemente larga y aplicar secuencia REC1500/REC3000/REC6000 | El control existe y responde, solo inserta piezas completas y es reversible con Undo |
 | AC-11 | Probar menús y cambio de vistas en 1366×768 y 1920×1080; revisar escalas de interfaz | Sin superposición que impida interactuar, ni controles inaccesibles por recorte |
+| AC-12 | En Chat escribir `crea circulo de radio 10000 en 0,0,0`; comprobar vista previa XY; pulsar Crear círculo; examinar radio y SNAP; guardar/reabrir y ejecutar Undo/Redo | El círculo nativo tiene centro (0,0,0), radio 10000 mm, plano XY, entidad visible y seleccionable; se conserva en `.flproject`, se elimina y restaura con Undo/Redo |
 
 ### Datos de prueba compartidos
 
