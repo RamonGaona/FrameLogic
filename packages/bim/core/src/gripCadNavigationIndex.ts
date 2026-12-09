@@ -16,7 +16,7 @@ export type { ClashRecord, ClashScan, ClashScanOptions, ClashKind, ClashReviewSt
 import { ModelOperations } from "./automation/ModelOperations";
 export type { AssemblyChangeRequest, AssemblyProposal } from "./automation/AssemblyAutomation";
 export { ModelOperations } from "./automation/ModelOperations";
-export type { ChangeRequest, Proposal, CommandsProposal, LineProposal, ObjectQuery, ModelObjectSummary, OperationPorts } from "./automation/ModelOperations";
+export type { ChangeRequest, Proposal, CommandsProposal, LineProposal, CircleProposal, CirclePlane, ObjectQuery, ModelObjectSummary, OperationPorts } from "./automation/ModelOperations";
 export { connectAutomationBridge } from "./automation/BrowserBridge";
 import {
   createBimCore as createAdvancedCadBimCore,
@@ -188,6 +188,8 @@ export async function createBimCore(
   const automation = new ModelOperations(core.designModel, core.cadHistory, {
     sync: () => { core.designScene.sync(); core.designSelection.refreshHelpers(); },
     syncCadLines: () => core.cadLineScene.sync(),
+    circleScene: core.cadCircleScene,
+    clearGeometryQueryCache: () => core.geometryQuery.clearCache(),
     getSelection: () => [...core.designSelection.getSelectedIds()],
     setSelection: ids => core.designSelection.setSelection(ids),
     getSelectedAssemblyIds: () => core.instanceTree.getSelectedAssemblyIds(),
@@ -205,6 +207,7 @@ export async function createBimCore(
         || core.align.isActive || core.smartPieceInsertion.isActive || core.designRotate.isActive
         || core.cadLineMove.isActive || core.cadMixedMove.isActive
         || core.cadPointPlacement.isActive || core.cadLinePlacement.isActive
+        || core.cadCirclePlacement.isActive || core.cadRectanglePlacement.isActive || core.cadParallelLine.isActive
         || core.piecePreparation.isActive || core.pieceFrameLogicWorkspace.editingInstanceId)
         throw new Error("Close the active command or piece editor before automation");
     },
