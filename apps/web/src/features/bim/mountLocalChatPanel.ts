@@ -146,7 +146,7 @@ export function mountLocalChatPanel(core: Core): () => void {
     "• «Lista las piezas» o «Resumen del modelo».",
     "• «Dibuja una línea» activa la herramienta LINE para elegir puntos en Model Space.",
     "• «Dibuja una línea de 2000 mm en X desde el origen» prepara un tramo exacto en XYZ global.",
-    "• «Dibuja una línea desde (0,0,0) hasta (2000,0,0)» prepara una línea con dos puntos.",",
+    "• «Dibuja una línea desde (0,0,0) hasta (2000,0,0)» prepara una línea con dos puntos.",
     "• «Muestra los ejes de esta pieza» (selecciona una pieza).",
     "• «Copia esta pieza 4 veces cada 1500 mm en X».",
     "• «Lista los ensambles» o «Qué ensamble está seleccionado».",
