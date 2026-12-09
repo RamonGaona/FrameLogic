@@ -1,11 +1,12 @@
 import { toolSchemas, type ToolName, type OperationResult } from "../../../../contracts/src/automation";
-import type { ModelOperations, Proposal, CommandsProposal } from "./ModelOperations";
+import type { ModelOperations, Proposal, CommandsProposal, LineProposal } from "./ModelOperations";
 import type { AssemblyProposal } from "./AssemblyAutomation";
 
 /** Browser owns approval. Agent never receives a bypass flag. */
 export function createOperationDispatcher(ops: ModelOperations, approve: (summary: unknown) => boolean | Promise<boolean>) {
   let proposal: Proposal | undefined;
   let commandsProposal: CommandsProposal | undefined;
+  let lineProposal: LineProposal | undefined;
   let assemblyProposal: AssemblyProposal | undefined;
   return async (tool: ToolName, args: unknown): Promise<OperationResult> => {
     try {
@@ -28,7 +29,7 @@ export function createOperationDispatcher(ops: ModelOperations, approve: (summar
           break;
         }
         case "prepare_assembly_operation":
-          proposal = undefined; commandsProposal = undefined;
+          proposal = undefined; commandsProposal = undefined; lineProposal = undefined;
           assemblyProposal = ops.prepareAssembly(toolSchemas.prepare_assembly_operation.parse(a).request);
           data = assemblyProposal;
           break;
@@ -45,10 +46,12 @@ export function createOperationDispatcher(ops: ModelOperations, approve: (summar
         case "prepare_operation":
           assemblyProposal = undefined;
           commandsProposal = undefined;
+          lineProposal = undefined;
           proposal = ops.prepare(toolSchemas.prepare_operation.parse(a).request); data = proposal; break;
         case "prepare_commands":
           assemblyProposal = undefined;
           proposal = undefined;
+          lineProposal = undefined;
           commandsProposal = ops.prepareCommands(toolSchemas.prepare_commands.parse(a).commands);
           data = commandsProposal;
           break;
@@ -67,6 +70,23 @@ export function createOperationDispatcher(ops: ModelOperations, approve: (summar
           commandsProposal = undefined;
           if (!await approve(summary)) throw new Error("User declined command sequence");
           data = ops.confirmCommands(proposalId);
+          break;
+        }
+        case "prepare_line": {
+          assemblyProposal = undefined; commandsProposal = undefined; proposal = undefined;
+          lineProposal = ops.prepareLine(toolSchemas.prepare_line.parse(a).start,
+            toolSchemas.prepare_line.parse(a).end);
+          data = lineProposal;
+          break;
+        }
+        case "confirm_line": {
+          const { proposalId } = toolSchemas.confirm_line.parse(a);
+          if (!lineProposal || lineProposal.id !== proposalId)
+            throw new Error("Prepare CAD LINE in this session first");
+          const summary = lineProposal;
+          lineProposal = undefined; // Approval is one-shot and always browser-owned.
+          if (!await approve(summary)) throw new Error("User declined CAD LINE");
+          data = ops.confirmLine(proposalId);
           break;
         }
         case "select_pieces":

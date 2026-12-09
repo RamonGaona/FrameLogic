@@ -16,7 +16,7 @@ export type { ClashRecord, ClashScan, ClashScanOptions, ClashKind, ClashReviewSt
 import { ModelOperations } from "./automation/ModelOperations";
 export type { AssemblyChangeRequest, AssemblyProposal } from "./automation/AssemblyAutomation";
 export { ModelOperations } from "./automation/ModelOperations";
-export type { ChangeRequest, Proposal, CommandsProposal, ObjectQuery, ModelObjectSummary, OperationPorts } from "./automation/ModelOperations";
+export type { ChangeRequest, Proposal, CommandsProposal, LineProposal, ObjectQuery, ModelObjectSummary, OperationPorts } from "./automation/ModelOperations";
 export { connectAutomationBridge } from "./automation/BrowserBridge";
 import {
   createBimCore as createAdvancedCadBimCore,
@@ -187,6 +187,7 @@ export async function createBimCore(
 
   const automation = new ModelOperations(core.designModel, core.cadHistory, {
     sync: () => { core.designScene.sync(); core.designSelection.refreshHelpers(); },
+    syncCadLines: () => core.cadLineScene.sync(),
     getSelection: () => [...core.designSelection.getSelectedIds()],
     setSelection: ids => core.designSelection.setSelection(ids),
     getSelectedAssemblyIds: () => core.instanceTree.getSelectedAssemblyIds(),

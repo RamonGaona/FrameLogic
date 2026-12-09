@@ -218,3 +218,71 @@ describe("Stage 3: bounded command sequences with one history entry", () => {
     expect((await dispatch("describe_object", { id: "REC1500-instance" })).ok).toBe(true);
   });
 });
+
+
+describe("CAD LINE creation shared by chat and MCP", () => {
+  const start = { x: 0, y: 0, z: 0 };
+  const end = { x: 2000, y: 0, z: 0 };
+
+  it("prepares without mutation, confirms on the active layer and supports Undo/Redo", () => {
+    const { operations: ops, model, history, ports } = createAutomationFixture();
+    const syncCadLines = vi.fn();
+    Object.assign(ports, { syncCadLines });
+    const proposal = ops.prepareLine(start, end);
+    expect(proposal.operation).toBe("create_cad_line");
+    expect(model.cadLines.getAll()).toHaveLength(0);
+    Reflect.set(proposal.end, "x", 99999); // Caller cannot modify the stored proposal.
+    const committed = ops.confirmLine(proposal.id);
+    expect(committed.units).toBe("mm");
+    expect(model.cadLines.getAll()).toHaveLength(1);
+    expect(model.cadLines.get(committed.lineId)?.end.x).toBe(2000);
+    expect(model.cadLines.get(committed.lineId)?.layerId).toBe(model.layers.activeLayerId);
+    expect(syncCadLines).toHaveBeenCalledOnce();
+    expect(history.canUndo).toBe(true);
+    expect(ops.undo().changed).toBe(true);
+    expect(model.cadLines.getAll()).toHaveLength(0);
+    expect(ops.redo().changed).toBe(true);
+    expect(model.cadLines.get(committed.lineId)?.end).toEqual(end);
+    expect(syncCadLines).toHaveBeenCalledTimes(3);
+    expect(() => ops.confirmLine(proposal.id)).toThrow(/missing/);
+  });
+
+  it("requires browser approval and rejects unexpected tool fields or duplicate confirmation", async () => {
+    const { operations: ops, model } = createAutomationFixture();
+    const denied = vi.fn(() => false);
+    const dispatcher = createOperationDispatcher(ops, denied);
+    const p = await dispatcher("prepare_line", { start, end });
+    expect(p.ok).toBe(true);
+    expect((await dispatcher("confirm_line", { proposalId: p.data!.id })).ok).toBe(false);
+    expect(model.cadLines.getAll()).toHaveLength(0);
+    expect((await dispatcher("confirm_line", { proposalId: p.data!.id })).ok).toBe(false);
+    expect(denied).toHaveBeenCalledTimes(1);
+    expect((await dispatcher("prepare_line", { start, end, eval: "bad" })).ok).toBe(false);
+    const ok = createOperationDispatcher(ops, () => true);
+    const created = await ok("prepare_line", { start, end });
+    expect((await ok("confirm_line", { proposalId: created.data!.id })).ok).toBe(true);
+    expect(model.cadLines.getAll()).toHaveLength(1);
+  });
+
+  it("rejects invalid coordinates and stale or locked-layer proposals", () => {
+    const { operations: ops, model, history } = createAutomationFixture();
+    expect(() => ops.prepareLine(start, start)).toThrow(/different/);
+    expect(() => ops.prepareLine(start, { x: Infinity, y: 0, z: 0 })).toThrow(/finite/);
+    expect(() => ops.prepareLine(start, { x: 2000000, y: 0, z: 0 })).toThrow(/1,000,000/);
+    const p = ops.prepareLine(start, end);
+    model.layers.update(model.layers.activeLayerId, { locked: true });
+    expect(() => ops.confirmLine(p.id)).toThrow(/changed/);
+    expect(() => ops.prepareLine(start, end)).toThrow(/unlocked/);
+    expect(model.cadLines.getAll()).toHaveLength(0);
+    expect(history.canUndo).toBe(false);
+  });
+
+  it("restores model and leaves no undo entry when CAD visual sync fails", () => {
+    const { operations: ops, model, history, ports } = createAutomationFixture();
+    Object.assign(ports, { syncCadLines: () => { throw new Error("renderer unavailable"); } });
+    const p = ops.prepareLine(start, end);
+    expect(() => ops.confirmLine(p.id)).toThrow(/renderer unavailable/);
+    expect(model.cadLines.getAll()).toHaveLength(0);
+    expect(history.canUndo).toBe(false);
+  });
+});

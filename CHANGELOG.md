@@ -15,6 +15,14 @@ Este archivo registra los cambios relevantes de cada versión visible de FrameLo
 
 ---
 
+## v0.1.220 — 2026-12-09 (comandos LINE desde chat y MCP)
+
+- **Chat local:** reconoce «dibuja una línea» y activa el mismo comando LINE interactivo de Model Space. Cuando se proporciona solo longitud y eje, mantiene la selección explícita del punto inicial; no inventa un origen.
+- **Geometría por coordenadas:** permite preparar una línea entre puntos XYZ explícitos o desde el origen/otro punto con longitud y eje. La propuesta se presenta con coordenadas globales en milímetros y requiere aprobación en navegador antes de registrarse.
+- **Motor compartido con MCP:** se añaden `prepare_line` y `confirm_line`, con esquemas estrictos, control de caducidad, invalidez por cambios en el modelo/capa y confirmación de un solo uso. La creación usa `DesignModel.registerCadLine`, `cadLineScene.sync` y el historial CAD Undo/Redo, sin crear geometría visual independiente.
+- **Pruebas:** parser de comandos y creación de líneas con rechazo humano, validación de coordenadas, capas bloqueadas, reversión ante fallo de render y Undo/Redo. `test:browser-chat` incorpora la nueva suite.
+- **Límites:** no se deducen coordenadas faltantes, ejes de piezas ni instrucciones CAD arbitrarias mediante IA local. La aceptación real en navegador debe verificarse después del despliegue. No cambia importadores, ensambles, Paper Space ni formatos guardados.
+
 ## v0.1.219 — 2026-12-01 (hoja de ruta, validación funcional y presentación pública)
 
 - **Información pública:** se crea `README.md` en la raíz con descripción del producto CAD/ensamblajes, alcance de desarrollo, acceso a demostración, arquitectura y ejemplos de evaluación. Se explicita que la adaptación por empresa necesita definición y validación individual, sin prometer productividad ni prestaciones no medidas.

@@ -1,9 +1,23 @@
-# Chat local integrado — FrameLogic v0.1.88
+# Chat local integrado — FrameLogic (ampliado en v0.1.220)
 
 ## Alcance
 El botón **Chat** se muestra dentro de FrameLogic Web al cargar el espacio modelo. No necesita conectar el Worker MCP, iniciar VS Code ni contratar una API de inteligencia artificial.
 
 Funciona con el motor de operaciones y su despachador compartido. Nunca ejecuta código del usuario.
+
+## Crear líneas CAD desde el chat (v0.1.220)
+
+La orden **«dibuja una línea»** activa la misma herramienta LINE interactiva de Model Space. El chat se oculta para poder marcar el punto inicial y el final con el ratón y SNAP. Si se indica longitud y eje pero **no** punto de partida —por ejemplo, «dibuja una línea de 2000 mm en X»— tampoco se inventa el origen: se abre LINE para seleccionar el primer punto y completar la longitud en el control inferior.
+
+Para crear geometría **directamente por coordenadas globales XYZ**, el chat también reconoce:
+
+- «Dibuja una línea de 2000 mm en X desde el origen».
+- «Dibuja una línea desde (0,0,0) hasta (2000,0,0)».
+- «Traza una línea desde (100,200,0) de 300 mm en -Y».
+
+En el segundo caso se prepara una propuesta con los dos puntos en **milímetros** y la capa activa. Solo se crea al pulsar **Revisar y aplicar** y confirmar en el navegador; se registra en el mismo historial CAD y se puede deshacer. No se usa un segundo visor ni se crean objetos Three.js sin persistencia. El MCP expone `prepare_line` y `confirm_line` con las mismas garantías de confirmación.
+
+Los comandos no interpretan ejes locales de una pieza ni permiten geometría arbitraria sin puntos explícitos. Las pruebas automáticas comprueban parser, dominio e historial; la prueba interactiva posterior al despliegue sigue siendo obligatoria.
 
 ## Comandos básicos en español
 - Lista las piezas
