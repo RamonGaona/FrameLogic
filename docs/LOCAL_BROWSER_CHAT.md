@@ -19,6 +19,19 @@ En el segundo caso se prepara una propuesta con los dos puntos en **milímetros*
 
 Los comandos no interpretan ejes locales de una pieza ni permiten geometría arbitraria sin puntos explícitos. Las pruebas automáticas comprueban parser, dominio e historial; la prueba interactiva posterior al despliegue sigue siendo obligatoria.
 
+## Crear círculos CAD desde el chat (v0.1.223)
+
+El comando **«crea circulo de radio 10000 en 0,0,0»** prepara un círculo CAD con **centro (0,0,0) mm**, **radio 10000 mm** y **plano global XY**. El plano es explícito en la vista previa; no se presupone la orientación de la cámara ni el sistema de ejes locales de una pieza. También se admiten:
+
+- «Crea un círculo de radio 10000 mm en (0,0,0)».
+- «Dibuja círculo de diámetro 2000 en (2.5,-3,7) plano XZ».
+- «Traza un círculo de radio 30 en 2,3,4 plano YZ».
+- «Crea círculo»: abre la herramienta CIRCLE interactiva del Model Space para escoger centro y radio mediante SNAP.
+
+Con centro y radio definidos, el chat muestra la capa y el plano antes de cualquier cambio. El círculo se crea al pulsar **Crear círculo**; esa acción aprueba la propuesta local. El objeto resultante pertenece al controlador nativo `CadCircleSceneController`, que almacena centro, radio y ejes de plano sin convertirlo en líneas independientes. Usa el historial CAD y se incluye en el guardado `.flproject`. Las herramientas MCP `prepare_circle` y `confirm_circle` utilizan el mismo motor, pero la confirmación MCP continúa requiriendo aprobación independiente desde el navegador.
+
+Los valores se expresan en milímetros; el centro y el radio tienen límites de seguridad de 1.000.000 mm. Una propuesta vence a los dos minutos o se invalida si cambia el modelo o la capa. La aceptación visual en navegador debe registrarse de forma independiente de las pruebas automáticas.
+
 ## Comandos básicos en español
 - Lista las piezas
 - Resumen del modelo
