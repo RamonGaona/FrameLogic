@@ -44,14 +44,16 @@ const projectErrorMessages = new Map([
   ],
 ]);
 
-function isProjectRoute(method: string, request: Request): boolean {
+function requestPath(request: Request): string | undefined {
   // request.path y el router de Express usan el mismo pathname, sin decodificarlo.
-  let path: string | undefined;
   try {
-    path = request.path?.replace(/\/$/, '').toLowerCase();
+    return request.path?.replace(/\/$/, '').toLowerCase();
   } catch {
-    return false;
+    return undefined;
   }
+}
+
+function isProjectRoute(method: string, path: string | undefined): boolean {
   if (path === undefined) return false;
 
   const isRead = method === 'GET' || method === 'HEAD';
@@ -87,13 +89,9 @@ export class AuthExceptionFilter extends BaseExceptionFilter<unknown> {
     const ctx = host.switchToHttp();
     const request = ctx.getRequest<Request>();
     const method = httpAdapter.getRequestMethod(request);
-    const path = httpAdapter
-      .getRequestUrl(request)
-      .split('?', 1)[0]
-      .replace(/\/$/, '')
-      .toLowerCase();
+    const path = requestPath(request);
     const operation = authRoutes.get(`${method} ${path}`);
-    const projectRoute = !operation && isProjectRoute(method, request);
+    const projectRoute = !operation && isProjectRoute(method, path);
     const fileRoute = !operation && isFileRoute(method, request);
     if (!operation && !projectRoute && !fileRoute) {
       return super.catch(exception, host);

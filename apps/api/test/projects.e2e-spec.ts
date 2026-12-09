@@ -434,6 +434,27 @@ describe('Proyectos por HTTP', () => {
   );
 
   it.each([
+    ['POST', '/auth/login'],
+    ['POST', '/AUTH/login/?audit=1'],
+    ['POST', '/auth/register/?audit=1'],
+    ['PATCH', '/internal/users/approval/?audit=1'],
+  ])('conserva el 400 público de Auth en %s %s', async (method, target) => {
+    const marker = 'F1E_PRUEBA';
+    const body = JSON.stringify({ dato: marker }).slice(0, -1);
+    for (const prefix of ['', 'http://127.0.0.1:' + loopbackPort]) {
+      const requestTarget = prefix + target;
+      const result = await sendToRequestTarget(method, requestTarget, { body });
+      expect(receivedTarget).toBe(requestTarget);
+      expect(result.status).toBe(400);
+      expect(JSON.parse(result.text)).toEqual({
+        message: 'El cuerpo de la solicitud no es válido.',
+      });
+      expect(result.text).not.toContain(marker);
+    }
+    expect(db.user.findUnique).not.toHaveBeenCalled();
+  });
+
+  it.each([
     ['POST', '/projects/p/files/'],
     ['GET', '/projects/p/files?audit=1'],
     ['GET', '/files/f'],

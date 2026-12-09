@@ -157,3 +157,27 @@ packages/contracts/src/projects.ts
 ```
 
 Los seis worktrees presentes al inicio coincidieron al cotejar rama, HEAD, índice, cambios de archivos rastreados y contenido de archivos sin seguimiento no ignorados. El worktree de frontend apareció durante la integración. Se observó en solo lectura con cambios locales propios. El contenedor de desarrollo en 5432 permaneció en ejecución, y el inventario posterior a las suites mostró únicamente ese contenedor.
+
+## Corrección local de Auth tras la auditoría del 9 de diciembre de 2026
+
+Miguel verificó las 310 pruebas del candidato publicado `2d3e1b02cdcbae420fe59f1a1bf238e35f20235c` e informó que un 400 de Auth podía conservar el diagnóstico del parser con destino absoluto. Validate #1065 corresponde a ese candidato anterior.
+
+**Evidencia anterior.** En ese código pasaron las dos pruebas HTTP existentes de JSON malformado para login y registro relativos, con estado 400 y cuerpo `{"message":"El cuerpo de la solicitud no es válido."}`. La nueva prueba unitaria de clasificación del login absoluto falló en el filtro original: con una excepción simulada, Nest recibió exactamente una delegación al filtro base. La observación HTTP del 400 absoluto anterior procede de Miguel. Esta validación local no capturó su cuerpo literal ni confirmó una cadena concreta reflejada.
+
+**Causa y cambio.** Auth buscaba método y URL completa en su tabla de rutas después de quitar query y barra final. La autoridad de una URI absoluta seguía presente en esa clave. El filtro ahora toma el pathname que Express usa para el enrutamiento y comparte la normalización existente de Proyectos. Conserva el método, el tratamiento de mayúsculas, los segmentos codificados, los mensajes públicos y los detalles de validación de Auth cuando el contrato los admite.
+
+**Regresiones.** La suite unitaria comprueba el despacho de login absoluto y diferencia métodos y rutas vecinos. La expectativa histórica que delegaba el login absoluto se sustituyó por su contrato corregido. Cuatro casos de integración usan el servidor de loopback del fixture para comparar destinos relativos y absolutos en login, registro y aprobación, incluidos mayúsculas, barra final y query. Las ocho respuestas al mismo cuerpo sintético incompleto dieron 400 con un único campo `message` y el texto público exacto, sin el marcador ni el diagnóstico de análisis. Se comprobó también que el caso termina antes de consultar al usuario.
+
+| Validación local del árbol corregido | Resultado |
+| --- | --- |
+| Unitaria dirigida del filtro | 36/36 |
+| E2E dirigidas del contrato 400 de Auth | 4/4 |
+| Unitarias completas | 202/202 |
+| E2E HTTP con dobles | 77/77 |
+| E2E con PostgreSQL 16 | 37/37 |
+| Total distinto de Vitest | **316/316**, cero fallidas u omitidas |
+| Newman | 21 solicitudes y 21 aserciones, cero pendientes o fallidas |
+
+La ejecución completa de E2E usó la semilla `20261207` y aprobó ambas carreras de subida y borrado, las migraciones y las pruebas de volumen. Las selecciones dirigidas están incluidas en el total. Pasaron los builds de contratos y API, los typechecks de contratos, base y API con pruebas, la validación de Prisma y la revisión del diff con Git. El lint de API conserva cinco advertencias heredadas. Newman emitió el aviso DEP0176.
+
+**Próxima revisión.** Andrés debe autorizar la publicación del nuevo SHA antes de que Miguel revise la corrección y se ejecute Validate sobre ese commit. Para el futuro PR, Miguel anticipó conflictos en `CHANGELOG.md`, `README.md`, `package.json` y `package-lock.json`. Coordinar con Ramón los cambios de dependencias y scripts y ejecutar Validate sobre el resultado exacto de la incorporación a main. Los ensayos de disco, pool y tiempos del 404, y la reevaluación de 16 MiB y 30 s corresponden al piloto.

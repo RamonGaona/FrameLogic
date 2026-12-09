@@ -96,7 +96,8 @@ describe('AuthExceptionFilter', () => {
     ['GET', '/health'],
     ['PUT', 'http://example.test/projects/id'],
     ['GET', 'http://example.test/outside/../projects'],
-    ['POST', 'http://example.test/auth/login'],
+    ['GET', 'http://example.test/auth/login'],
+    ['POST', 'http://example.test/auth/login-extra'],
   ])(
     'delega %s %s al filtro base sin cambiar la excepción',
     (method, originalUrl) => {
@@ -124,6 +125,25 @@ describe('AuthExceptionFilter', () => {
       .mockImplementation(() => undefined);
     filter.catch(authError(key), hostFor('GET', '/projects'));
     expect(reply).toHaveBeenCalledExactlyOnceWith(response, { message }, 401);
+  });
+
+  it('clasifica login absoluto como operación de Auth', () => {
+    const reply = vi
+      .spyOn(adapter, 'reply')
+      .mockImplementation(() => undefined);
+    const base = vi
+      .spyOn(BaseExceptionFilter.prototype, 'catch')
+      .mockImplementation(() => {});
+    filter.catch(
+      new HttpException('Detalle de prueba', 422),
+      hostFor('POST', 'http://example.test/auth/login'),
+    );
+    expect(base).not.toHaveBeenCalled();
+    expect(reply).toHaveBeenCalledExactlyOnceWith(
+      response,
+      { message: 'No se pudo procesar la solicitud.' },
+      422,
+    );
   });
 
   it('sanea mensajes ajenos al guard y conserva otros códigos HTTP', () => {
