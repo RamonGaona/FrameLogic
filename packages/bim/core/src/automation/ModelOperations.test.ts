@@ -231,7 +231,7 @@ describe("CAD LINE creation shared by chat and MCP", () => {
     const proposal = ops.prepareLine(start, end);
     expect(proposal.operation).toBe("create_cad_line");
     expect(model.cadLines.getAll()).toHaveLength(0);
-    proposal.end.x = 99999; // Preview is not an authoritative mutable reference.
+    Reflect.set(proposal.end, "x", 99999); // Caller cannot modify the stored proposal.
     const committed = ops.confirmLine(proposal.id);
     expect(committed.units).toBe("mm");
     expect(model.cadLines.getAll()).toHaveLength(1);
