@@ -40,6 +40,9 @@ export const toolSchemas = {
   /** Create exact CAD geometry only after browser confirmation. World XYZ, mm. */
   prepare_line: z.object({ start: vec, end: vec }).strict(),
   confirm_line: z.object({ proposalId: id }).strict(),
+  /** Native CAD circle in world XYZ, mm; XY is the explicit default plane. */
+  prepare_circle: z.object({ center: vec, radius: z.number().positive().finite(), plane: z.enum(["XY", "XZ", "YZ"]).optional() }).strict(),
+  confirm_circle: z.object({ proposalId: id }).strict(),
   /** Preview only: no commands are executed until confirm_commands approval. */
   prepare_commands: z.object({ commands: z.array(changeSchema).min(1).max(12) }).strict(),
   confirm_commands: z.object({ proposalId: id }).strict(),
