@@ -15,7 +15,7 @@ Para crear geometría **directamente por coordenadas globales XYZ**, el chat tam
 - «Dibuja una línea desde (0,0,0) hasta (2000,0,0)».
 - «Traza una línea desde (100,200,0) de 300 mm en -Y».
 
-En el segundo caso se prepara una propuesta con los dos puntos en **milímetros** y la capa activa. Solo se crea al pulsar **Revisar y aplicar** y confirmar en el navegador; se registra en el mismo historial CAD y se puede deshacer. No se usa un segundo visor ni se crean objetos Three.js sin persistencia. El MCP expone `prepare_line` y `confirm_line` con las mismas garantías de confirmación.
+En el segundo caso se prepara una propuesta con los dos puntos en **milímetros** y la capa activa. En el chat local se crea únicamente al pulsar **Crear línea** sobre la propuesta revisada: ese clic constituye la aprobación explícita, sin un segundo diálogo nativo. El MCP mantiene su aprobación independiente en el navegador. La línea se registra en el mismo historial CAD y se puede deshacer. No se usa un segundo visor ni se crean objetos Three.js sin persistencia. El MCP expone `prepare_line` y `confirm_line` con las mismas garantías de confirmación.
 
 Los comandos no interpretan ejes locales de una pieza ni permiten geometría arbitraria sin puntos explícitos. Las pruebas automáticas comprueban parser, dominio e historial; la prueba interactiva posterior al despliegue sigue siendo obligatoria.
 
