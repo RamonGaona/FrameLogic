@@ -108,7 +108,8 @@ export class ModelOperations {
   private fingerprint(): string {
     // Full relevant domain snapshot also invalidates previews after manual edits or project replacement.
     return JSON.stringify([this.model.pieceInstances.getAll(), this.model.pieceDefinitions.getAll(),
-      this.model.layers.getAll(), this.model.assemblies.getAll(),
+      this.model.layers.getAll(), this.model.layers.activeLayerId,
+      this.model.cadLines.count, this.model.assemblies.getAll(),
       this.ports.getSelection(), this.ports.getSelectedAssemblyIds?.() ?? []]);
   }
   getModelInfo() {
