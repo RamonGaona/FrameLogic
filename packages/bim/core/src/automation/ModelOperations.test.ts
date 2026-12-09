@@ -286,3 +286,83 @@ describe("CAD LINE creation shared by chat and MCP", () => {
     expect(history.canUndo).toBe(false);
   });
 });
+
+
+describe("CAD CIRCLE creation shared by chat and MCP", () => {
+  const center = { x: 0, y: 0, z: 0 };
+
+  it("prepares without changing the model; stores a true editable circle and supports Undo/Redo", () => {
+    const { operations: ops, model, history, circleScene } = createAutomationFixture();
+    const proposal = ops.prepareCircle(center, 10000);
+    expect(proposal.operation).toBe("create_cad_circle");
+    expect(proposal.plane).toBe("XY");
+    expect(circleScene.getAll()).toHaveLength(0);
+    Reflect.set(proposal.center, "x", 12345);
+    const created = ops.confirmCircle(proposal.id);
+    expect(created.radius).toBe(10000);
+    expect(created.center).toEqual(center);
+    expect(created.units).toBe("mm");
+    expect(circleScene.getAll()).toHaveLength(1);
+    expect(circleScene.get(created.circleId)).toMatchObject({
+      center, radius: 10000, layerId: model.layers.activeLayerId,
+      normal: { x: 0, y: 0, z: 1 }, xAxis: { x: 1, y: 0, z: 0 },
+    });
+    expect(circleScene.getCircleObject(created.circleId)).toBeDefined();
+    expect(history.canUndo).toBe(true);
+    expect(ops.undo().changed).toBe(true);
+    expect(circleScene.getAll()).toHaveLength(0);
+    expect(ops.redo().changed).toBe(true);
+    expect(circleScene.get(created.circleId)?.radius).toBe(10000);
+    expect(() => ops.confirmCircle(proposal.id)).toThrow(/missing/);
+  });
+
+  it("supports world XZ/YZ planes and refuses invalid or locked layers", () => {
+    const { operations: ops, model, circleScene } = createAutomationFixture();
+    const xz = ops.prepareCircle(center, 20, "XZ");
+    const a = ops.confirmCircle(xz.id);
+    expect(circleScene.get(a.circleId)?.normal).toEqual({ x: 0, y: -1, z: 0 });
+    const yz = ops.prepareCircle({ x: 1, y: 2, z: 3 }, 30, "YZ");
+    const b = ops.confirmCircle(yz.id);
+    expect(circleScene.get(b.circleId)?.normal).toEqual({ x: 1, y: 0, z: 0 });
+    expect(() => ops.prepareCircle(center, 0)).toThrow();
+    expect(() => ops.prepareCircle(center, -10)).toThrow();
+    expect(() => ops.prepareCircle(center, 1_000_001)).toThrow();
+    expect(() => ops.prepareCircle({ x: Infinity, y: 0, z: 0 }, 10)).toThrow();
+    const stale = ops.prepareCircle(center, 100);
+    model.layers.update(model.layers.activeLayerId, { locked: true });
+    expect(() => ops.confirmCircle(stale.id)).toThrow(/changed/);
+    expect(() => ops.prepareCircle(center, 100)).toThrow(/unlocked/);
+    expect(circleScene.getAll()).toHaveLength(2);
+  });
+
+  it("requires browser approval via MCP and rejects unexpected tool fields", async () => {
+    const { operations: ops, circleScene } = createAutomationFixture();
+    const declined = vi.fn(() => false);
+    const dispatch = createOperationDispatcher(ops, declined);
+    const p = await dispatch("prepare_circle", { center, radius: 10000, plane: "XY" });
+    expect(p.ok).toBe(true);
+    expect(circleScene.getAll()).toHaveLength(0);
+    expect((await dispatch("confirm_circle", { proposalId: p.data!.id })).ok).toBe(false);
+    expect((await dispatch("confirm_circle", { proposalId: p.data!.id })).ok).toBe(false);
+    expect(circleScene.getAll()).toHaveLength(0);
+    expect(declined).toHaveBeenCalledOnce();
+    expect((await dispatch("prepare_circle", { center, radius: 10000, malicious: true })).ok)
+      .toBe(false);
+    const accepted = createOperationDispatcher(ops, () => true);
+    const q = await accepted("prepare_circle", { center, radius: 10000 });
+    expect((await accepted("confirm_circle", { proposalId: q.data!.id })).ok).toBe(true);
+    expect(circleScene.getAll()).toHaveLength(1);
+  });
+
+  it("invalidates the proposal if another circle is added or an operation is undone", () => {
+    const { operations: ops, circleScene } = createAutomationFixture();
+    const p = ops.prepareCircle(center, 100);
+    circleScene.register({ center, radius: 8,
+      xAxis: { x: 1, y: 0, z: 0 }, yAxis: { x: 0, y: 1, z: 0 },
+      normal: { x: 0, y: 0, z: 1 } });
+    expect(() => ops.confirmCircle(p.id)).toThrow(/changed/);
+    const q = ops.prepareCircle(center, 100);
+    ops.undo();
+    expect(() => ops.confirmCircle(q.id)).toThrow(/missing/);
+  });
+});
