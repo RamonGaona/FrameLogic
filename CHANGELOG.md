@@ -15,6 +15,13 @@ Este archivo registra los cambios relevantes de cada versión visible de FrameLo
 
 ---
 
+## v0.1.224 — 2026-12-09 (encuadre del círculo creado desde Chat)
+
+- **Fallo visual reproducido:** en la v0.1.223, el Chat creó y confirmó una entidad CIRCLE de radio 10.000 mm, pero la circunferencia quedó fuera del encuadre del viewport, incluso tras elegir TOP. El panel INSTANCIAS existente solo enumera piezas/líneas/puntos y no sirve para comprobar presencia de entidades CIRCLE.
+- **Corrección de cámara:** después de pulsar «Crear círculo» se calcula el cuadro envolvente analítico de la circunferencia en el plano y orientación reales, se conserva la dirección de cámara y se encuadra con margen. En cámara ortográfica se permite reducir minZoom cuando sea necesario, reutilizando la política de Zoom Extents para geometría grande.
+- **Aislamiento:** la herramienta manual CIRCLE, el modelo geométrico, archivos `.flproject`, radio, capas y Undo/Redo no cambian. Si falla el encuadre, el Chat lo indica sin confundirlo con un fallo de creación.
+- **Pruebas:** nuevo test de límites analíticos para XY (R=10.000 mm), XZ desplazado y entradas inválidas, integrado en `test:camera`. La prueba visual de la versión desplegada debe repetirse antes de marcar AC-12 como aceptado.
+
 ## v0.1.223 — 2026-12-09 (crear círculos CAD desde Chat y MCP)
 
 - **Chat:** admite «crea circulo de radio 10000 en 0,0,0» y variantes con tildes, paréntesis, diámetro y plano global opcional XY/XZ/YZ. Sin plano especificado se propone XY global, siempre visible antes de crear. «Crea círculo» activa la herramienta CIRCLE manual con SNAP.

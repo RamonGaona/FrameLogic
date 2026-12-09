@@ -7,7 +7,7 @@ import { parseLocalAssemblyCommand } from "./localChatAssemblyCommand";
 import "./localChatPanel.css";
 import { getOrCreateAssistantDock, releaseAssistantDock, syncAssistantDockLayout } from "./assistantDockLayout";
 
-type Core = Pick<PrecisionBimCoreInstance, "automation" | "designSelection" | "getCadSelectionState" | "subscribeCadSelection" | "startLineCommand" | "startCircleCommand">;
+type Core = Pick<PrecisionBimCoreInstance, "automation" | "designSelection" | "getCadSelectionState" | "subscribeCadSelection" | "startLineCommand" | "startCircleCommand" | "focusCadCircle">;
 type LocalEngine = {
   chat: { completions: { create(input: {
     messages: Array<{ role: "system" | "user"; content: string }>;
@@ -260,6 +260,16 @@ export function mountLocalChatPanel(core: Core): () => void {
             appendMessage("assistant", "Círculo CAD creado: " + created.circleId
               + " · R " + created.radius + " mm · plano " + created.plane
               + ". Puedes escribir «deshacer».");
+            // A 10,000 mm radius circle is outside the default CAD camera view.
+            // Framing only follows a successful, explicitly approved creation.
+            try {
+              const framed = await core.focusCadCircle(created.circleId);
+              if (!framed) appendMessage("assistant",
+                "El círculo existe, pero no se pudo encuadrar automáticamente. Usa Z → E o aleja la cámara.");
+            } catch {
+              appendMessage("assistant",
+                "El círculo existe, pero falló el encuadre automático. Usa las vistas y el zoom de Model Space.");
+            }
           } else {
             const created = core.automation.confirmLine(preview.id!);
             appendMessage("assistant", "Línea CAD creada: " + created.lineId + ". Puedes escribir «deshacer».");
