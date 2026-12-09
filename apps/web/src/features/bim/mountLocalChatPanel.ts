@@ -185,7 +185,7 @@ export function mountLocalChatPanel(core: Core): () => void {
         + "Inicio XYZ: " + JSON.stringify(preview.start) + " mm\n"
         + "Final XYZ: " + JSON.stringify(preview.end) + " mm\n"
         + "Capa: " + preview.layerId
-        + "\nRevisa y aplica para crear la línea. Caduca en 2 minutos; admite Undo.");
+        + "\nPulsa «Crear línea» para confirmar la operación. Caduca en 2 minutos; admite Undo.");
     } else if (isAssembly) {
       const d = preview.displacement!;
       const sample = preview.previewPositions!;
@@ -220,7 +220,7 @@ export function mountLocalChatPanel(core: Core): () => void {
     actions.className = "framelogic-chat-preview-actions";
     const apply = document.createElement("button");
     apply.type = "button";
-    apply.textContent = "Revisar y aplicar";
+    apply.textContent = isLine ? "Crear línea" : "Revisar y aplicar";
     const cancel = document.createElement("button");
     cancel.type = "button";
     cancel.textContent = "Cancelar";
@@ -238,14 +238,19 @@ export function mountLocalChatPanel(core: Core): () => void {
       apply.disabled = true;
       cancel.disabled = true;
       try {
-        const answer = await dispatch(isLine ? "confirm_line" : isAssembly ? "confirm_assembly_operation"
-          : isBatch ? "confirm_commands" : "confirm_operation", { proposalId: preview.id! });
-        if (!answer.ok) throw new Error(answer.error || "No se pudo aplicar");
-        appendMessage("assistant", isLine
-          ? "Línea CAD creada: " + String(answer.data?.lineId ?? "") + ". Puedes escribir «deshacer»."
-          : "Cambio aplicado con aprobación. Instancias afectadas:\n"
+        if (isLine) {
+          // The user's explicit "Crear línea" click is the required local approval.
+          // MCP requests still use the separate dispatcher and browser confirmation.
+          const created = core.automation.confirmLine(preview.id!);
+          appendMessage("assistant", "Línea CAD creada: " + created.lineId + ". Puedes escribir «deshacer».");
+        } else {
+          const answer = await dispatch(isAssembly ? "confirm_assembly_operation"
+            : isBatch ? "confirm_commands" : "confirm_operation", { proposalId: preview.id! });
+          if (!answer.ok) throw new Error(answer.error || "No se pudo aplicar");
+          appendMessage("assistant", "Cambio aplicado con aprobación. Instancias afectadas:\n"
             + JSON.stringify(answer.data?.affectedIds ?? [], null, 2)
             + "\nPuedes escribir «deshacer».");
+        }
       } catch (error) {
         appendMessage("assistant", "La propuesta no se aplicó: " + String(error instanceof Error ? error.message : error));
       } finally {

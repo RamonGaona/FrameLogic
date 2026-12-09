@@ -15,7 +15,7 @@ Para crear geometría **directamente por coordenadas globales XYZ**, el chat tam
 - «Dibuja una línea desde (0,0,0) hasta (2000,0,0)».
 - «Traza una línea desde (100,200,0) de 300 mm en -Y».
 
-En el segundo caso se prepara una propuesta con los dos puntos en **milímetros** y la capa activa. Solo se crea al pulsar **Revisar y aplicar** y confirmar en el navegador; se registra en el mismo historial CAD y se puede deshacer. No se usa un segundo visor ni se crean objetos Three.js sin persistencia. El MCP expone `prepare_line` y `confirm_line` con las mismas garantías de confirmación.
+En el segundo caso se prepara una propuesta con los dos puntos en **milímetros** y la capa activa. En el chat local se crea únicamente al pulsar **Crear línea** sobre la propuesta revisada: ese clic constituye la aprobación explícita, sin un segundo diálogo nativo. El MCP mantiene su aprobación independiente en el navegador. La línea se registra en el mismo historial CAD y se puede deshacer. No se usa un segundo visor ni se crean objetos Three.js sin persistencia. El MCP expone `prepare_line` y `confirm_line` con las mismas garantías de confirmación.
 
 Los comandos no interpretan ejes locales de una pieza ni permiten geometría arbitraria sin puntos explícitos. Las pruebas automáticas comprueban parser, dominio e historial; la prueba interactiva posterior al despliegue sigue siendo obligatoria.
 
@@ -29,7 +29,7 @@ Los comandos no interpretan ejes locales de una pieza ni permiten geometría arb
 
 La instrucción debe contener un **eje local explícito** X, Y, Z, -X, -Y o -Z y una distancia en milímetros; no se adivina qué eje es longitudinal. Se admiten de 1 a 100 copias. Si hay nombres repetidos, selecciona una instancia antes de enviar el comando.
 
-Las órdenes que cambian el modelo solo **preparan una propuesta**: se muestran coordenadas, botón Revisar y aplicar y confirmación explícita en el navegador. Las propuestas caducan en dos minutos y no se pueden confirmar después de cambiar el modelo. El historial CAD existente conserva Undo/Redo.
+Las órdenes que cambian el modelo primero **preparan una propuesta**: se muestran las coordenadas y se exige aprobación explícita. Para LINE el botón local es «Crear línea»; para mover/copiar se conserva «Revisar y aplicar» con confirmación adicional. Las propuestas caducan en dos minutos y no se pueden confirmar después de cambiar el modelo. El historial CAD existente conserva Undo/Redo.
 
 ## IA opcional en el navegador
 El botón Activar IA local es voluntario. WebLLM se importa desde su CDN oficial https://esm.run/@mlc-ai/web-llm@0.2.87 después de solicitar consentimiento. Carga el modelo Llama-3.2-1B-Instruct-q4f16_1-MLC, que puede ocupar alrededor de 1 GB y requiere WebGPU y suficiente memoria gráfica.
