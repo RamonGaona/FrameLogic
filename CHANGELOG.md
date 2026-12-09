@@ -15,6 +15,13 @@ Este archivo registra los cambios relevantes de cada versión visible de FrameLo
 
 ---
 
+## v0.1.221 — 2026-12-09 (confirmación explícita de LINE en chat local)
+
+- **Interacción verificada:** la prueba real de v0.1.220 confirmó que el chat activa LINE y prepara correctamente el segmento (0,0,0) → (2000,0,0), pero el navegador de automatización rechazó el diálogo nativo posterior a «Revisar y aplicar»; no se generó una línea en esa prueba. Este resultado no demuestra por sí solo un fallo con aprobación manual humana.
+- **Flujo local simplificado:** para propuestas `create_cad_line`, el botón del chat pasa a llamarse «Crear línea» y su clic actúa como confirmación explícita. Invoca `core.automation.confirmLine`, que vuelve a validar caducidad, cambios del modelo y capa antes de registrar la geometría y Undo/Redo; no hay segundo diálogo de confirmación para esta acción local.
+- **MCP sin cambios de seguridad:** `confirm_line` remoto sigue exigiendo aprobación independiente en el navegador; Undo/Redo y mover/copiar conservan sus propios controles anteriores.
+- **Sin cambios geométricos:** se mantiene el modelo CAD, la misma capa, motor de registro, renderizado y proyecto. Requiere verificar el clic y la creación real de línea tras desplegar.
+
 ## v0.1.220 — 2026-12-09 (comandos LINE desde chat y MCP)
 
 - **Chat local:** reconoce «dibuja una línea» y activa el mismo comando LINE interactivo de Model Space. Cuando se proporciona solo longitud y eje, mantiene la selección explícita del punto inicial; no inventa un origen.
