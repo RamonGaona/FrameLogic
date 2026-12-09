@@ -52,6 +52,19 @@ interface Options {
   readonly deleteCadSelection: () => boolean;
 }
 
+/** Model-space CAD coordinates and lengths are millimetres, not metres. */
+export function formatStandaloneCadLineLengthMm(line: {
+  start: { x: number; y: number; z: number };
+  end: { x: number; y: number; z: number };
+}): string {
+  const length = Math.hypot(
+    line.end.x - line.start.x,
+    line.end.y - line.start.y,
+    line.end.z - line.start.z,
+  );
+  return `${Number(length.toFixed(3))} mm`;
+}
+
 /**
  * The Instancias tree lists only standalone CAD geometry. Imported DWG/DXF
  * entities are already represented by one selectable reference block in
@@ -317,17 +330,13 @@ export class ModelSpaceInstanceTreeBridgeController {
 
     const lineBlock = this.createSubgroup("LÍNEAS", lines.length);
     lines.forEach((line, index) => {
-      const length = Math.hypot(
-        line.end.x - line.start.x,
-        line.end.y - line.start.y,
-        line.end.z - line.start.z,
-      );
+
       lineBlock.content.append(
         this.createCadRow(
           "LINE",
           line.id,
           `╱ Línea ${index + 1}`,
-          `${this.format(length)} m`,
+          formatStandaloneCadLineLengthMm(line),
           this.options.lineScene.isHidden(line.id),
           this.options.lineSelection.isSelected(line.id),
         ),
