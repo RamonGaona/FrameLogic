@@ -1,6 +1,7 @@
 import { Euler, Matrix4, Quaternion, Vector3 } from "three";
 import type { DesignModel, PieceInstance, PieceVector3Data } from "@framelogic/domain";
 import type { CadHistoryController } from "../interaction/CadHistoryController";
+import type { CadCircleSceneController, RegisterCadCircleInput } from "../design/CadCircleSceneController";
 import { assetPositionForPieceSnap } from "../interaction/assetPositionForPieceSnap";
 import { AssemblyAutomation, type AssemblyChangeRequest } from "./AssemblyAutomation";
 
@@ -26,6 +27,17 @@ export interface LineProposal {
   layerId: string;
   units: "mm";
 }
+export type CirclePlane = "XY" | "XZ" | "YZ";
+/** The circle is stored in the native CAD-circle scene and .flproject. */
+export interface CircleProposal {
+  id: string;
+  operation: "create_cad_circle";
+  center: Vec;
+  radius: number;
+  plane: CirclePlane;
+  layerId: string;
+  units: "mm";
+}
 export interface ObjectQuery {
   ids?: readonly string[];
   search?: string;
@@ -48,6 +60,9 @@ export interface OperationPorts {
   sync(): void;
   /** Refresh native CAD line geometry in Model Space after mutations/Undo/Redo. */
   syncCadLines?(): void;
+  /** Authoritative scene also used by native CIRCLE and project serialization. */
+  circleScene?: Pick<CadCircleSceneController, "register" | "remove" | "get" | "getAll">;
+  clearGeometryQueryCache?(): void;
   getSelection(): string[];
   setSelection(ids: string[]): void;
   /** The INSTANCIAS tree stores assembly identities separately from piece IDs. */
@@ -72,6 +87,7 @@ export class ModelOperations {
   private pending = new Map<string, { proposal: Proposal; fingerprint: string; expires: number }>();
   private pendingCommands: { proposal: CommandsProposal; fingerprint: string; expires: number } | null = null;
   private pendingLine: { proposal: LineProposal; fingerprint: string; expires: number } | null = null;
+  private pendingCircle: { proposal: CircleProposal; fingerprint: string; expires: number } | null = null;
   readonly audit: { operation: string; success: boolean; message?: string }[] = [];
   private readonly assemblyCommands: AssemblyAutomation;
   constructor(model: DesignModel, history: CadHistoryController, ports: OperationPorts) {
@@ -109,7 +125,8 @@ export class ModelOperations {
     // Full relevant domain snapshot also invalidates previews after manual edits or project replacement.
     return JSON.stringify([this.model.pieceInstances.getAll(), this.model.pieceDefinitions.getAll(),
       this.model.layers.getAll(), this.model.layers.activeLayerId,
-      this.model.cadLines.count, this.model.assemblies.getAll(),
+      this.model.cadLines.count, this.ports.circleScene?.getAll() ?? [],
+      this.model.assemblies.getAll(),
       this.ports.getSelection(), this.ports.getSelectedAssemblyIds?.() ?? []]);
   }
   getModelInfo() {
@@ -126,6 +143,7 @@ export class ModelOperations {
     this.pending.clear();
     this.pendingCommands = null;
     this.pendingLine = null;
+    this.pendingCircle = null;
     return this.assemblyCommands.prepare(request);
   }
   confirmAssembly(proposalId: string) { return this.assemblyCommands.confirm(proposalId); }
@@ -267,6 +285,7 @@ export class ModelOperations {
     this.assemblyCommands.invalidate();
     this.pendingCommands = null;
     this.pendingLine = null;
+    this.pendingCircle = null;
     const source = this.editable(request.id);
     const before = structuredClone(source.transform);
     const targets = this.targetsForRequest(request, before);
@@ -286,6 +305,7 @@ export class ModelOperations {
     this.ports.assertReady();
     this.assemblyCommands.invalidate();
     this.pendingLine = null;
+    this.pendingCircle = null;
     if (!Array.isArray(requests) || requests.length < 1 || requests.length > 12)
       throw new Error("Command sequence must contain 1–12 operations");
     const staged = new Map<string, Transform>();
@@ -477,6 +497,7 @@ export class ModelOperations {
       throw new Error("The active CAD layer must exist, be visible and unlocked");
     this.pending.clear();
     this.pendingCommands = null;
+    this.pendingCircle = null;
     this.assemblyCommands.invalidate();
     const proposal: LineProposal = {
       id: crypto.randomUUID(),
@@ -536,6 +557,91 @@ export class ModelOperations {
     }
   }
 
-  undo() { this.ports.assertReady(); this.pending.clear(); this.pendingCommands = null; this.pendingLine = null; this.assemblyCommands.invalidate(); const changed = this.history.undo(); this.log("undo", changed); return { changed }; }
-  redo() { this.ports.assertReady(); this.pending.clear(); this.pendingCommands = null; this.pendingLine = null; this.assemblyCommands.invalidate(); const changed = this.history.redo(); this.log("redo", changed); return { changed }; }
+
+  /** Prepare a CAD CIRCLE in an explicitly named world plane, default XY. */
+  prepareCircle(center: Vec, radius: number, plane: CirclePlane = "XY"): CircleProposal {
+    this.ports.assertReady();
+    if (!this.ports.circleScene) throw new Error("CAD CIRCLE scene is not available");
+    finite(center);
+    if (!Number.isFinite(radius) || radius <= 1e-9 || radius > 1_000_000
+      || [center.x, center.y, center.z].some(value => Math.abs(value) > 1_000_000))
+      throw new Error("CAD CIRCLE radius and center must be within 1,000,000 mm");
+    if (plane !== "XY" && plane !== "XZ" && plane !== "YZ")
+      throw new Error("Circle plane must be XY, XZ or YZ");
+    const layerId = this.model.layers.activeLayerId;
+    const layer = this.model.layers.get(layerId);
+    if (!layer || layer.locked || !layer.visible)
+      throw new Error("The active CAD layer must exist, be visible and unlocked");
+    this.pending.clear();
+    this.pendingCommands = null;
+    this.pendingLine = null;
+    this.assemblyCommands.invalidate();
+    const proposal: CircleProposal = {
+      id: crypto.randomUUID(), operation: "create_cad_circle",
+      center: structuredClone(center), radius, plane, layerId, units: "mm",
+    };
+    this.pendingCircle = {
+      proposal: structuredClone(proposal), fingerprint: this.fingerprint(),
+      expires: Date.now() + 120_000,
+    };
+    return structuredClone(proposal);
+  }
+
+  /** Create the same native circle object used by manual CIRCLE, with shared Undo/Redo. */
+  confirmCircle(proposalId: string) {
+    this.ports.assertReady();
+    const pending = this.pendingCircle;
+    this.pendingCircle = null; // Reject replays even on failure or denial.
+    if (!pending || pending.proposal.id !== proposalId || pending.expires < Date.now())
+      throw new Error("CAD CIRCLE proposal missing or expired; prepare again");
+    const p = pending.proposal;
+    if (pending.fingerprint !== this.fingerprint() || p.layerId !== this.model.layers.activeLayerId)
+      throw new Error("Model or active layer changed; prepare CAD CIRCLE again");
+    const circles = this.ports.circleScene;
+    if (!circles) throw new Error("CAD CIRCLE scene is not available");
+    const basis: Record<CirclePlane, Pick<RegisterCadCircleInput, "xAxis" | "yAxis" | "normal">> = {
+      XY: { xAxis: { x: 1, y: 0, z: 0 }, yAxis: { x: 0, y: 1, z: 0 }, normal: { x: 0, y: 0, z: 1 } },
+      XZ: { xAxis: { x: 1, y: 0, z: 0 }, yAxis: { x: 0, y: 0, z: 1 }, normal: { x: 0, y: -1, z: 0 } },
+      YZ: { xAxis: { x: 0, y: 1, z: 0 }, yAxis: { x: 0, y: 0, z: 1 }, normal: { x: 1, y: 0, z: 0 } },
+    };
+    const circle: RegisterCadCircleInput = {
+      id: crypto.randomUUID(), layerId: p.layerId,
+      center: { ...p.center }, radius: p.radius, ...basis[p.plane],
+    };
+    const id = circle.id!;
+    const sync = () => this.ports.clearGeometryQueryCache?.();
+    const apply = () => {
+      if (circles.get(id)) throw new Error("CAD CIRCLE id already exists");
+      try { circles.register(circle); sync(); }
+      catch (error) {
+        if (circles.get(id)) circles.remove(id);
+        try { sync(); } catch { /* Surface original scene error. */ }
+        throw error;
+      }
+    };
+    const revert = () => {
+      if (!circles.get(id)) throw new Error("CAD CIRCLE no longer exists");
+      try {
+        if (!circles.remove(id)) throw new Error("Cannot remove CAD CIRCLE");
+        sync();
+      } catch (error) {
+        if (!circles.get(id)) circles.register(circle);
+        try { sync(); } catch { /* Restore model first. */ }
+        throw error;
+      }
+    };
+    try {
+      apply();
+      this.history.recordOperation("CIRCLE", revert, apply);
+      this.log("create_cad_circle", true);
+      return { circleId: id, affectedIds: [id], center: { ...p.center },
+        radius: p.radius, plane: p.plane, layerId: p.layerId, units: "mm" as const };
+    } catch (error) {
+      this.log("create_cad_circle", false, String(error));
+      throw error;
+    }
+  }
+
+  undo() { this.ports.assertReady(); this.pending.clear(); this.pendingCommands = null; this.pendingLine = null; this.pendingCircle = null; this.assemblyCommands.invalidate(); const changed = this.history.undo(); this.log("undo", changed); return { changed }; }
+  redo() { this.ports.assertReady(); this.pending.clear(); this.pendingCommands = null; this.pendingLine = null; this.pendingCircle = null; this.assemblyCommands.invalidate(); const changed = this.history.redo(); this.log("redo", changed); return { changed }; }
 }
