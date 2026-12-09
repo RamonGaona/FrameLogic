@@ -1,3 +1,8 @@
+import * as THREE from "three";
+import { cadCircleWorldBounds } from "./viewport/CadCircleCameraBounds";
+import {
+  allowPerspectiveDistance, allowZoomOutTo, getOrthographicZoomForBounds,
+} from "./interaction/ModelSpaceCameraZoomPolicy";
 import {
   createBimCore as createNavigationBimCore,
 } from "./navigationIndex";
@@ -127,6 +132,8 @@ export type PrecisionBimCoreInstance =
 
     readonly startCircleCommand:
       () => boolean;
+    /** Frame a native CAD circle with the current camera orientation. */
+    readonly focusCadCircle: (id: string) => Promise<boolean>;
 
     readonly startRectangleCommand:
       () => boolean;
@@ -167,6 +174,44 @@ export async function createBimCore(
       core.viewport.scene,
       core.designModel,
     );
+
+  /** Framing is an explicit action, called by Chat after successful creation. */
+  const focusCadCircle = async (id: string): Promise<boolean> => {
+    const circle = cadCircleScene.get(id);
+    if (!circle) return false;
+    const bounds = cadCircleWorldBounds(circle);
+    const sphere = bounds.getBoundingSphere(new THREE.Sphere());
+    const radius = Math.max(sphere.radius, 50);
+    const center = sphere.center;
+    const camera = core.viewport.camera;
+    camera.updateMatrixWorld(true);
+    const forward = camera.getWorldDirection(new THREE.Vector3()).normalize();
+    if (forward.lengthSq() <= 1e-12) forward.set(-1, -1, -1).normalize();
+    const controls = core.world.camera.controls;
+
+    if (camera instanceof THREE.OrthographicCamera) {
+      const zoom = getOrthographicZoomForBounds(camera, bounds, 1.25);
+      allowZoomOutTo(controls, zoom);
+      const distance = Math.max(radius * 2.5, controls.minDistance * 4, 500);
+      const position = center.clone().addScaledVector(forward, -distance);
+      await controls.setLookAt(position.x, position.y, position.z,
+        center.x, center.y, center.z, false);
+      await controls.zoomTo(zoom, false);
+      return true;
+    }
+    if (camera instanceof THREE.PerspectiveCamera) {
+      const vertical = THREE.MathUtils.degToRad(camera.fov);
+      const horizontal = 2 * Math.atan(Math.tan(vertical / 2) * Math.max(camera.aspect, 1e-6));
+      const requiredDistance = Math.max(radius * 1.5,
+        radius / Math.sin(Math.max(0.01, Math.min(vertical, horizontal)) / 2) * 1.4);
+      allowPerspectiveDistance(controls, requiredDistance);
+      const position = center.clone().addScaledVector(forward, -requiredDistance);
+      await controls.setLookAt(position.x, position.y, position.z,
+        center.x, center.y, center.z, false);
+      return true;
+    }
+    return false;
+  };
 
   const cadCirclePlacement =
     new CadCirclePlacementController({
@@ -688,6 +733,7 @@ export async function createBimCore(
   return {
     ...core,
     cadCircleScene,
+    focusCadCircle,
     cadCirclePlacement,
     cadCircleModelSpace,
     cadRectanglePlacement,
