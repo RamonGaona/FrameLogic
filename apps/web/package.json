@@ -10,14 +10,24 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "typecheck": "tsc -b --pretty false"
+    "predev:pilot": "npm run build --workspace @framelogic/contracts",
+    "dev:pilot": "vite --config vite.pilot.config.ts",
+    "prebuild:pilot": "npm run build --workspace @framelogic/contracts",
+    "build:pilot": "tsc -b && vite build --config vite.pilot.config.ts",
+    "preview:pilot": "vite preview --config vite.pilot.config.ts",
+    "pretest:platform": "npm run build --workspace @framelogic/contracts",
+    "test:platform": "vitest run src/app platform/tests",
+    "pretypecheck": "npm run build --workspace @framelogic/contracts",
+    "typecheck": "tsc -b tsconfig.json tsconfig.platform-tests.json --pretty false"
   },
   "dependencies": {
     "@framelogic/bim-core": "^0.1.0",
+    "@framelogic/contracts": "0.1.0",
     "@framelogic/geometry": "0.1.0",
     "@sunbox/occt-import-js": "^0.0.29",
     "react": "^19.2.8",
-    "react-dom": "^19.2.8"
+    "react-dom": "^19.2.8",
+    "react-router": "8.5.3"
   },
   "devDependencies": {
     "@types/node": "^24.13.3",
