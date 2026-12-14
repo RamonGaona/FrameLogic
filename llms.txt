@@ -1,0 +1,15 @@
+# FrameLogic
+
+> FrameLogic is a browser-based CAD/BIM platform for prefabricated modular steel structures, 3D modeling, rule-based assembly automation and engineering documentation.
+
+FrameLogic está en desarrollo activo. Se especializa en estructuras metálicas de acero prefabricadas mediante sistemas modulares. Los sistemas objetivo incluyen apeos, cimbras, andamios, plataformas y estructuras auxiliares. La aceptación funcional sigue en curso; cálculo estructural, ERP, BIM 4D y colaboración multiusuario son objetivos futuros.
+
+## Public information
+
+- [Live demo](https://framelogic-dev.pages.dev/): browser-based modeler.
+- [Public overview](https://framelogic-dev.pages.dev/about.html): readable product presentation.
+- [README](https://github.com/RamonGaona/FrameLogic/blob/main/README.md): capabilities and limitations.
+- [Product overview](https://github.com/RamonGaona/FrameLogic/blob/main/docs/PRODUCT_OVERVIEW.md): scope and target applications.
+- [Roadmap](https://github.com/RamonGaona/FrameLogic/blob/main/docs/ROADMAP.md): planned development.
+- [Functional validation](https://github.com/RamonGaona/FrameLogic/blob/main/docs/VALIDACION_FUNCIONAL.md): acceptance evidence.
+- [Changelog](https://github.com/RamonGaona/FrameLogic/blob/main/CHANGELOG.md): version history.

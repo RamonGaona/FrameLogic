@@ -15,6 +15,12 @@ Este archivo registra los cambios relevantes de cada versión visible de FrameLo
 
 ---
 
+## v0.1.225 — 2026-12-14 (especialización y presentación pública)
+
+- Se explicita el enfoque CAD/BIM en estructuras modulares de acero prefabricadas en README y documentación bilingüe.
+- Se añade una presentación HTML estática, metadatos web, datos estructurados SoftwareApplication y llms.txt en repositorio y aplicación.
+- No se modifica la lógica del modelador. La indexación, el despliegue y la aceptación en navegador no se han verificado.
+
 ## v0.1.224 — 2026-12-09 (encuadre del círculo creado desde Chat)
 
 - **Fallo visual reproducido:** en la v0.1.223, el Chat creó y confirmó una entidad CIRCLE de radio 10.000 mm, pero la circunferencia quedó fuera del encuadre del viewport, incluso tras elegir TOP. El panel INSTANCIAS existente solo enumera piezas/líneas/puntos y no sirve para comprobar presencia de entidades CIRCLE.

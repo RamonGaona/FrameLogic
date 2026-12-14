@@ -1,8 +1,10 @@
 # FrameLogic
 
-**Modelado CAD 3D y ensamblaje estructural desde el navegador, diseñado para adaptarse a los procesos de distintas empresas.**
+**FrameLogic es una plataforma web CAD/BIM especializada en el modelado 3D, diseño y automatización de ensamblajes de estructuras metálicas de acero prefabricadas mediante sistemas modulares.**
 
-[**Abrir demostración web**](https://framelogic-dev.pages.dev/) · [**Hoja de ruta**](docs/ROADMAP.md) · [**Validación funcional**](docs/VALIDACION_FUNCIONAL.md) · [**Historial de versiones**](CHANGELOG.md) · [**Incidencias y trabajo pendiente**](https://github.com/RamonGaona/FrameLogic/issues)
+Trabaja con componentes estandarizados, catálogos configurables y reglas programables de ensamblaje, adaptables a los sistemas constructivos de cada empresa.
+
+[**Abrir demostración web**](https://framelogic-dev.pages.dev/) · [**Descripción del producto**](docs/PRODUCT_OVERVIEW.md) · [**Presentación web**](https://framelogic-dev.pages.dev/about.html) · [**Hoja de ruta**](docs/ROADMAP.md) · [**Validación funcional**](docs/VALIDACION_FUNCIONAL.md) · [**Historial de versiones**](CHANGELOG.md) · [**Incidencias y trabajo pendiente**](https://github.com/RamonGaona/FrameLogic/issues)
 
 [![Validate](https://github.com/RamonGaona/FrameLogic/actions/workflows/typecheck.yml/badge.svg?branch=main)](https://github.com/RamonGaona/FrameLogic/actions/workflows/typecheck.yml)
 [![Web build](https://github.com/RamonGaona/FrameLogic/actions/workflows/web-build.yml/badge.svg?branch=main)](https://github.com/RamonGaona/FrameLogic/actions/workflows/web-build.yml)
@@ -12,7 +14,7 @@
 
 ## Qué es y a quién puede servir
 
-FrameLogic es un proyecto de software CAD web orientado al diseño y la organización de **piezas, estructuras metálicas y ensamblajes**. Reúne un espacio de modelado 3D, herramientas CAD, referencias de precisión y generación de documentación de dibujo. Su dirección de desarrollo está pensada para equipos que necesitan adaptar catálogos, posiciones, criterios de ensamblaje y flujos de revisión a su forma de trabajar.
+FrameLogic está orientado al diseño y la organización de **componentes de acero prefabricados y ensamblajes modulares**. Sus aplicaciones objetivo incluyen torres de apeo y apuntalamiento, cimbras, andamios, plataformas, sistemas de estabilización y estructuras auxiliares desmontables; la cobertura de cada sistema depende del catálogo, las reglas y la validación correspondiente. Reúne un espacio de modelado 3D, herramientas CAD, referencias de precisión y generación de documentación de dibujo. Su dirección de desarrollo está pensada para equipos que necesitan adaptar catálogos, posiciones, criterios de ensamblaje y flujos de revisión a su forma de trabajar.
 
 La posibilidad de **adaptación por empresa** forma parte del diseño del producto: en lugar de exigir un proceso idéntico para todos los equipos, se busca permitir configuraciones y módulos específicos. Ya existe trabajo en catálogos JSON y posiciones; una adaptación integral a una empresa concreta necesita análisis, desarrollo y pruebas propios. **No se ofrece actualmente como ERP, plataforma de cálculo estructural certificada ni sistema colaborativo multiusuario terminado.**
 
@@ -94,6 +96,6 @@ Las suites completas y reglas de CI están en [GitHub Actions](https://github.co
 
 ### English overview
 
-**FrameLogic** is an actively developed browser-based CAD and structural-assembly project, designed to be adaptable to different companies' catalogs and engineering workflows. Its current code includes a Three.js model workspace, STEP pieces, CAD tools, assembly structures, drawing views and PDF-related workflows. Real-world interactive acceptance is still in progress.
+**FrameLogic is a browser-based CAD/BIM platform for prefabricated modular steel structures, 3D modeling, rule-based assembly automation and engineering documentation.** It is under active development and designed to adapt to different companies' catalogs and engineering workflows. Its current code includes a Three.js model workspace, STEP pieces, CAD tools, assembly structures, drawing views and PDF-related workflows. Real-world interactive acceptance is still in progress.
 
 **Planned, not released:** structural analysis integration, ERP connectivity, BIM 4D, user management and multiuser collaboration, and offline workflows. For evidence and status, see the [roadmap](docs/ROADMAP.md), [functional validation matrix](docs/VALIDACION_FUNCIONAL.md), [change history](CHANGELOG.md) and [live demo](https://framelogic-dev.pages.dev/).

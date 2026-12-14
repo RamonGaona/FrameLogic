@@ -1,12 +1,13 @@
 # Documentación de FrameLogic
 
-FrameLogic es un proyecto CAD 3D web y de ensamblaje estructural en desarrollo. Su arquitectura busca admitir personalización de catálogos, posiciones y flujos de ingeniería según las necesidades de distintos equipos. Esta carpeta separa **funciones presentes en código**, **criterios de aceptación** y **propuestas de largo plazo**.
+FrameLogic es una plataforma web CAD/BIM especializada en el modelado 3D, diseño y automatización de ensamblajes de estructuras metálicas de acero prefabricadas mediante sistemas modulares. El producto está en desarrollo. Su arquitectura busca admitir personalización de catálogos, posiciones y flujos de ingeniería según las necesidades de distintos equipos. Esta carpeta separa **funciones presentes en código**, **criterios de aceptación** y **propuestas de largo plazo**.
 
 ## Para evaluar el proyecto
 
 | Documento | Para qué sirve |
 | --- | --- |
 | [README principal](../README.md) | Presentación, acceso a demostración y límites actuales |
+| [Descripción del producto](PRODUCT_OVERVIEW.md) | Especialización, aplicaciones y alcance actual |
 | [Hoja de ruta](ROADMAP.md) | Actividades, prioridades, responsable propuesto, estado, versión objetivo, dependencias e hitos |
 | [Validación funcional](VALIDACION_FUNCIONAL.md) | Matriz de aceptación, pruebas manuales reproducibles y evidencias |
 | [Historial de versiones](../CHANGELOG.md) | Cambios entregados en cada versión |
