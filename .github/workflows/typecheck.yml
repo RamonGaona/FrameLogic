@@ -35,7 +35,9 @@ jobs:
         run: npm ci
 
       - name: Install Linux native bindings
-        run: npm install --no-save --package-lock=false @rolldown/binding-linux-x64-gnu@1.2.8 lightningcss-linux-x64-gnu@1.33.0
+        run: |
+          node --test scripts/ci/prepare-linux-bindings.test.mjs scripts/ci/browser/fragments-worker.test.mjs
+          node scripts/ci/prepare-linux-bindings.mjs
 
       - name: Build HTTP contracts
         run: npm run build --workspace @framelogic/contracts

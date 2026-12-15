@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
-import { findPackageJSON } from 'node:module'
 import { expect, test } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { build, createServer, preview } from 'vite'
 import { createGeometryPilot } from '../fixtures/pilot-geometry.mjs'
 import { listFiles } from '../verify-pilot.mjs'
+import { fragmentsWorker, matchesWorkerRequest } from './fragments-worker.mjs'
 
 const webRoot = fileURLToPath(new URL('../../../apps/web/', import.meta.url))
 const pilotConfig = fileURLToPath(new URL('../../../apps/web/vite.pilot.config.ts', import.meta.url))
@@ -54,7 +54,7 @@ async function observe(page, allowedOrigin, info, workerFixture) {
   page.on('worker', (worker) => workers.push(worker.url()))
   await page.context().route('**/*', (route) => {
     if (new URL(route.request().url()).origin === allowedOrigin) return route.continue()
-    if (workerFixture && route.request().url() === workerFixture.url) {
+    if (matchesWorkerRequest(route.request().url(), workerFixture)) {
       served.push(workerFixture.url)
       return route.fulfill({
         body: workerFixture.bytes,
@@ -249,19 +249,6 @@ async function observeFrames(page) {
   })
 }
 
-async function fragmentsWorker() {
-  const specifier = '@thatopen/fragments'
-  const manifest = findPackageJSON(specifier, import.meta.url)
-  assert(manifest, 'Cannot locate @thatopen/fragments package metadata')
-  const { name, version } = JSON.parse(await readFile(manifest, 'utf8'))
-  assert.equal(name, specifier)
-  const bytes = await readFile(new URL(import.meta.resolve('@thatopen/fragments/worker')))
-  return {
-    url: 'https://unpkg.com/@thatopen/fragments@' + version + '/dist/worker/worker.mjs',
-    bytes,
-  }
-}
-
 for (const native of [false, true]) {
   test('CAD starts ' + (native ? 'the native STEP viewer' : 'Model Space'), async ({ page }, info) => {
     const worker = native ? undefined : await fragmentsWorker()
@@ -275,7 +262,15 @@ for (const native of [false, true]) {
       await expect(mainRenderer).toHaveCount(0)
     } else {
       await expect(mainRenderer).toBeVisible()
-      await expect(page.locator('[data-framelogic-bim-core-ready]').first()).toBeAttached({ timeout: 45_000 })
+      try {
+        await expect(page.locator('[data-framelogic-bim-core-ready]').first()).toBeAttached({ timeout: 45_000 })
+      } catch (error) {
+        throw new Error(
+          'Model Space did not initialize. Expected That Open worker: ' + worker.url
+            + '; served: ' + JSON.stringify(network.served) + '; blocked: ' + JSON.stringify(network.blocked),
+          { cause: error },
+        )
+      }
     }
     const canvas = native ? page.locator('#root canvas').first() : mainRenderer.locator('canvas').first()
     await expect(canvas).toBeVisible({ timeout: 45_000 })
