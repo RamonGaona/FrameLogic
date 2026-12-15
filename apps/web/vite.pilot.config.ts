@@ -8,6 +8,15 @@ const cadEntries = /\/apps\/web\/src\/(?:main\.tsx|App\.tsx|App\.css|index\.css)
 export default defineConfig({
   root: fileURLToPath(new URL('./platform/', import.meta.url)),
   publicDir: false,
+  // Vite builds worker graphs separately, including inline and shared workers.
+  worker: {
+    plugins: () => [{
+      name: 'pilot-no-workers',
+      buildStart() {
+        this.error('El artefacto del piloto no admite compilaciones de workers.')
+      },
+    }],
+  },
   plugins: [
     react(),
     {

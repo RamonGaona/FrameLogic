@@ -53,6 +53,17 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      - name: Platform tests
+        run: npm run test:platform -w @framelogic/web
+
+      - name: Build platform pilot
+        run: npm run build:pilot -w @framelogic/web
+
+      - name: Verify platform pilot distribution
+        run: |
+          node --test scripts/ci/verify-pilot.test.mjs
+          node scripts/ci/verify-pilot.mjs
+
       - name: Automation and MCP integration tests
         run: npm run test:automation
 
@@ -132,4 +143,22 @@ jobs:
       - name: OpenCascade B-rep boolean smoke test (Node)
         run: npm run test:clash:occt
 
+      - name: Build technical CAD for browser tests
+        run: npm run build -w @framelogic/web
+
+      - name: Install Chromium and system dependencies
+        run: npm exec --offline -- playwright install --with-deps chromium --only-shell
+
+      - name: Browser smoke tests for both distributions
+        env:
+          FRONT1_BROWSER_OUTPUT: ${{ runner.temp }}/framelogic-browser
+        run: npm exec --offline -- playwright test --config scripts/ci/browser/playwright.config.mjs
+
+      - name: Upload failed browser test diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: framelogic-browser-diagnostics
+          path: ${{ runner.temp }}/framelogic-browser
+          if-no-files-found: ignore
 
