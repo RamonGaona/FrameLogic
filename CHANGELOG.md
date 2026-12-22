@@ -15,6 +15,13 @@ Este archivo registra los cambios relevantes de cada versión visible de FrameLo
 
 ---
 
+## v0.1.226 — 2026-12-22 (cotas STEP en la primera View de Paper Space)
+
+- Enviar a PDF abre la proyección preliminar y calcula automáticamente la geometría STEP/HLR y las cotas en la orientación inicial, sin cambiar de vista.
+- El resultado se aplica a la View original con sus offsets, aristas y referencias exactas. Se conservan la escala, la posición, las anotaciones manuales y las modificaciones de cotas. Se descartan resultados de una View eliminada/reorientada o de un modelo cambiado durante el cálculo.
+- Si STEP/HLR falla, se conserva la malla preliminar y se muestra un aviso. La distribución automática de cotas no cambia.
+- Se añaden pruebas de regresión al comando `test:drawings`; queda pendiente la comprobación visual de la web desplegada.
+
 ## v0.1.225 — 2026-12-14 (especialización y presentación pública)
 
 - Se explicita el enfoque CAD/BIM en estructuras modulares de acero prefabricadas en README y documentación bilingüe.

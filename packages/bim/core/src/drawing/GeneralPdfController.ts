@@ -344,6 +344,7 @@ export class GeneralPdfController {
   private selectedAssemblyViewId: string | null = null;
   private orientationChangeInProgress = false;
   private readonly orientationQueue = new DrawingViewOrientationQueue();
+  private readonly initialAssemblyProjections = new WeakSet<AssemblySheetViewRuntime>();
   private readonly viewOrientationPanel: HTMLDivElement;
   private readonly drawingRibbon: DrawingToolbarRibbonController;
   private projectionButton: HTMLButtonElement | null = null;
@@ -1092,7 +1093,78 @@ export class GeneralPdfController {
 
     this.activeSheetId = sheetId;
     this.lastTreeSignature = "";
-    return this.openSheet(sheetId);
+    const opened = this.openSheet(sheetId);
+    if (opened) void this.resolveInitialAssemblyProjection(sheetId, sheet, view);
+    return opened;
+  }
+
+  /** Upgrade the first mesh preview through the same STEP/HLR engine used
+   * for orientation changes. Do not route this through the selected View:
+   * the user can select another View or leave the sheet during calculation. */
+  private async resolveInitialAssemblyProjection(
+    sheetId: string, sheet: GeneralSheetRuntime, view: AssemblySheetViewRuntime,
+  ): Promise<void> {
+    const workPlane = view.workPlane;
+    const previousSignature = view.geometrySignature;
+    const source = {
+      instanceIds: [...view.instanceIds],
+      workPlane: restoreWorkPlane(workPlane),
+      designModel: this.designModel,
+      designScene: this.designScene,
+    };
+    const isCurrent = () => !this.disposed
+      && this.initialAssemblyProjections.has(view)
+      && this.production.sheets.get(sheetId) === sheet
+      && sheet.views.includes(view)
+      && view.workPlane === workPlane
+      && view.geometrySignature === previousSignature;
+    this.initialAssemblyProjections.add(view);
+    const redraw = (message: string) => {
+      this.lastTreeSignature = "";
+      if (this.getActiveSheetId() === sheetId) {
+        this.workspace.render();
+        this.workspace.setStatus(message);
+      }
+    };
+    try {
+      const signature = assemblyProjectionSignature(source);
+      view.automaticWarnings = ["Vista preliminar de malla. Calculando cotas STEP/HLR."];
+      redraw("VIEW: calculando proyección y cotas STEP/HLR…");
+      const projection = await projectAssembly(source);
+      if (!isCurrent()) return;
+      if (assemblyProjectionSignature({ ...source, instanceIds: view.instanceIds }) !== signature) {
+        view.automaticWarnings = ["Cambió el modelo durante la proyección STEP; actualiza la View."];
+        redraw("VIEW: cambió el modelo durante el cálculo de cotas. Actualiza la orientación.");
+        return;
+      }
+      if (!projection) {
+        view.automaticWarnings = ["Vista de malla preliminar: líneas ocultas y cotas no verificadas."];
+        redraw("VIEW: no hay proyección STEP/HLR disponible; se conserva la malla.");
+        return;
+      }
+      // Geometry and its dimensions must use the same projection offsets.
+      // The layout, manual annotations and dimension overrides are untouched.
+      view.width = projection.width;
+      view.height = projection.height;
+      view.offsetX = projection.offsetX;
+      view.offsetY = projection.offsetY;
+      view.segments = projection.segments;
+      view.automaticDimensions = view.orientationMode?.endsWith("ISO") ? [] : projection.dimensions;
+      view.automaticAnchors = projection.anchors;
+      view.exactInstances = projection.exactInstances;
+      view.fallbackInstances = projection.fallbackInstances;
+      view.assemblyOcclusionExact = projection.assemblyOcclusionExact;
+      view.automaticWarnings = projection.warnings;
+      view.geometrySignature = signature;
+      view.resolved = true;
+      redraw("VIEW: proyección STEP/HLR y cotas automáticas actualizadas.");
+    } catch (error) {
+      if (!isCurrent()) return;
+      view.automaticWarnings = ["Proyección STEP/HLR no disponible: " + String(error)];
+      redraw("VIEW: no se pudieron calcular cotas STEP/HLR; se conserva la malla.");
+    } finally {
+      this.initialAssemblyProjections.delete(view);
+    }
   }
 
   importLegacyAssemblyPdf(snapshot: unknown): void {
@@ -2391,6 +2463,8 @@ export class GeneralPdfController {
       return;
     }
 
+    // An explicit orientation change supersedes any still-running first projection.
+    this.initialAssemblyProjections.delete(view);
     this.orientationChangeInProgress = true;
     this.updateViewOrientationPanel(sheet);
     try {
@@ -3156,6 +3230,7 @@ export class GeneralPdfController {
           // its 3D model, otherwise child views update while the parent remains
           // stale on the same sheet. Automatic sources use the normal AUTO path.
           if (!source.automaticViewCode && !source.projectedDirection
+            && !this.initialAssemblyProjections.has(source)
             && source.geometrySignature !== modelSignature) {
             try {
               const projection = await projectAssembly({
@@ -3264,7 +3339,8 @@ export class GeneralPdfController {
           instanceIds: source.instanceIds,
           designModel: this.designModel, designScene: this.designScene,
         });
-        if (fingerprint === source.geometrySignature) continue;
+        if (this.initialAssemblyProjections.has(source)
+          || fingerprint === source.geometrySignature) continue;
         const plane = restoreWorkPlane(source.workPlane);
         const projected = await projectAssembly({
           instanceIds: source.instanceIds, workPlane: plane,
