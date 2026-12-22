@@ -97,9 +97,10 @@ function getLabel(
 
 /**
  * Uses upper (horizontal), right (vertical), and lower (diameter) gutters.
- * The algorithm drops overcrowded annotations instead of printing overlapping
- * numbers. The caller can report the omitted count for engineering review.
- * User overrides apply only to text placement and are never overwritten here.
+ * Assembly chain lines retain their fixed lane even for short spans; labels
+ * may move along that lane with a leader when the centered text collides.
+ * Other overcrowded annotations retain the existing omission behavior.
+ * User overrides are never overwritten here.
  */
 export function layoutWorkshopDimensions(
   instructions: readonly EngineeringDimensionInstruction[],
@@ -152,25 +153,44 @@ export function layoutWorkshopDimensions(
       occupied.push(box);
       return true;
     };
+    // A positive model span is meaningful even if its paper length is below
+    // 20 units. For an assembly, try to place the label without moving the
+    // dimension line or inventing a new measured endpoint.
+    const placeLinear = (x: number, y: number, lines: WorkshopLine[],
+      axis: "x" | "y", leaderX: number, leaderY: number): void => {
+      if (proposed(x, y, lines)) return;
+      if (!d.assemblyLane || moveX !== 0 || moveY !== 0) return;
+      const stride = 14;
+      const limit = Math.ceil((axis === "x" ? frame.width : frame.height) / stride);
+      for (let i = 1; i <= limit && !found; i++) {
+        for (const sign of [1, -1]) {
+          const nx = x + (axis === "x" ? sign * i * stride : 0);
+          const ny = y + (axis === "y" ? sign * i * stride : 0);
+          if (proposed(nx, ny, [...lines, segment(leaderX, leaderY, nx, ny + 3)])) break;
+        }
+      }
+    };
     const startLane = d.assemblyLane === "OVERALL" ? 1 : 0;
     const endLane = d.assemblyLane ? startLane + 1 : 5;
     if (d.mode === "HORIZONTAL") {
-      if (Math.abs(ax - bx) >= 20 && Math.abs(a.x - b.x) > EPS) {
+      if ((d.assemblyLane || Math.abs(ax - bx) >= 20) && Math.abs(a.x - b.x) > EPS) {
         for (let lane = startLane; lane < endLane && !found; lane++) {
           const y = frame.originY - 15 - lane * (d.assemblyLane ? 18 : LINE_HEIGHT) + lineDy;
           if (y < frame.y + 31) break;
-          proposed((ax + bx) / 2, y - 3,
-            [segment(ax, ay, ax, y), segment(bx, by, bx, y), segment(ax, y, bx, y)]);
+          placeLinear((ax + bx) / 2, y - 3,
+            [segment(ax, ay, ax, y), segment(bx, by, bx, y), segment(ax, y, bx, y)],
+            "x", (ax + bx) / 2, y);
         }
       }
     } else if (d.mode === "VERTICAL") {
-      if (Math.abs(ay - by) >= 20 && Math.abs(a.y - b.y) > EPS) {
+      if ((d.assemblyLane || Math.abs(ay - by) >= 20) && Math.abs(a.y - b.y) > EPS) {
         for (let lane = startLane; lane < endLane && !found; lane++) {
           const x = frame.originX + frame.drawnWidth + 12 + lane * (d.assemblyLane ? 40 : 13) + lineDx;
           if (x > frame.x + frame.width - 23) break;
           // Text is centered above the leader's midpoint on the right.
-          proposed(x + 18, (ay + by) / 2,
-            [segment(ax, ay, x, ay), segment(bx, by, x, by), segment(x, ay, x, by)]);
+          placeLinear(x + 18, (ay + by) / 2,
+            [segment(ax, ay, x, ay), segment(bx, by, x, by), segment(x, ay, x, by)],
+            "y", x, (ay + by) / 2);
         }
       }
     } else if (d.mode === "DIAMETER" && (d.a.radius ?? 0) > EPS) {
