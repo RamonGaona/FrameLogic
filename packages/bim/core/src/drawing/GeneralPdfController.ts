@@ -673,6 +673,7 @@ export class GeneralPdfController {
       try {
         geometry = await projectAssembly({
           instanceIds: request.instanceIds, workPlane,
+          dimensionScope: request.assemblyId.startsWith("piece:") ? "PIECE" : "ASSEMBLY",
           designModel: this.designModel, designScene: this.designScene,
         });
       } catch (error) {
@@ -782,6 +783,7 @@ export class GeneralPdfController {
         try {
           partGeometry = await projectAssembly({
             instanceIds: [instanceId], workPlane: plane,
+            dimensionScope: "PIECE",
             designModel: this.designModel, designScene: this.designScene,
           });
         } catch {
@@ -1108,6 +1110,7 @@ export class GeneralPdfController {
     const previousSignature = view.geometrySignature;
     const source = {
       instanceIds: [...view.instanceIds],
+      dimensionScope: view.assemblyId.startsWith("piece:") ? "PIECE" as const : "ASSEMBLY" as const,
       workPlane: restoreWorkPlane(workPlane),
       designModel: this.designModel,
       designScene: this.designScene,
@@ -1512,8 +1515,8 @@ export class GeneralPdfController {
       : this.findSection(view.sectionId)?.name ?? "Sección";
     let warning = "";
     if (denominator !== null && this.isAssemblyView(view)) {
-      const paddingX = view.automaticViewCode || view.automaticSupplement ? 90 : 20;
-      const paddingY = view.automaticViewCode || view.automaticSupplement ? 100 : 34;
+      const paddingX = view.automaticDimensions?.some((d) => d.assemblyLane) ? 130 : view.automaticViewCode || view.automaticSupplement ? 90 : 20;
+      const paddingY = view.automaticDimensions?.some((d) => d.assemblyLane) ? 112 : view.automaticViewCode || view.automaticSupplement ? 100 : 34;
       const displayScale = this.technicalScale(sheet, denominator);
       if (view.width * displayScale > layout.width - paddingX
         || view.height * displayScale > layout.height - paddingY) {
@@ -1586,9 +1589,10 @@ export class GeneralPdfController {
   ): DetailPaperTransform | null {
     const layout = this.professional.ensureViewLayout(source.id, source.sectionId, index);
     if (this.isAssemblyView(source)) {
-      const automatic = Boolean(source.automaticViewCode || source.automaticSupplement);
-      const padX = automatic ? 90 : 20;
-      const padY = automatic ? 100 : 34;
+      const chain = Boolean(source.automaticDimensions?.some((d) => d.assemblyLane));
+      const automatic = Boolean(chain || source.automaticViewCode || source.automaticSupplement);
+      const padX = chain ? 130 : automatic ? 90 : 20;
+      const padY = chain ? 112 : automatic ? 100 : 34;
       const innerWidth = Math.max(1, layout.width - padX);
       const innerHeight = Math.max(1, layout.height - padY);
       const scale = layout.scaleDenominator === null
@@ -1600,7 +1604,7 @@ export class GeneralPdfController {
       if (!(scale > 0)) return null;
       return {
         originX: layout.x + (automatic ? 20 : 0) + (innerWidth - drawnWidth) / 2,
-        originY: layout.y + (automatic ? 60 : 20) + (innerHeight - drawnHeight) / 2,
+        originY: layout.y + (chain ? 68 : automatic ? 60 : 20) + (innerHeight - drawnHeight) / 2,
         drawnHeight, scale,
       };
     }
@@ -2243,6 +2247,7 @@ export class GeneralPdfController {
     try {
       const projection = await projectAssembly({
         instanceIds: source.instanceIds, workPlane: plane,
+          dimensionScope: source.assemblyId.startsWith("piece:") ? "PIECE" : "ASSEMBLY",
         designModel: this.designModel, designScene: this.designScene,
       });
       const geometry = projection ?? this.buildPlanGeometry(source.instanceIds, plane);
@@ -2253,14 +2258,15 @@ export class GeneralPdfController {
         || this.projectedSourceFingerprint(source, standard) !== initialFingerprint) return;
 
       const parentLayout = this.professional.ensureViewLayout(source.id, source.sectionId, sourceIndex);
-      const paddingX = source.automaticViewCode || source.automaticSupplement ? 90 : 20;
-      const paddingY = source.automaticViewCode || source.automaticSupplement ? 100 : 34;
+      const paddingX = source.automaticDimensions?.some((d) => d.assemblyLane) ? 130 : source.automaticViewCode || source.automaticSupplement ? 90 : 20;
+      const paddingY = source.automaticDimensions?.some((d) => d.assemblyLane) ? 112 : source.automaticViewCode || source.automaticSupplement ? 100 : 34;
       const parentScale = parentLayout.scaleDenominator === null
         ? Math.min(
           Math.max(1, parentLayout.width - paddingX) / Math.max(source.width, EPSILON),
           Math.max(1, parentLayout.height - paddingY) / Math.max(source.height, EPSILON),
         ) : this.technicalScale(sheet, parentLayout.scaleDenominator);
-      const size = projectedViewportSize(parentLayout, source, geometry, parentScale);
+      const size = projectedViewportSize(parentLayout, source, geometry, parentScale,
+        !direction.startsWith("ISO_") && Boolean(projection?.dimensions.some((d) => d.assemblyLane)));
       if (!size) throw new Error("No se pudo calcular la escala de la vista.");
       const placement = placeProjectedViewport(parentLayout, size, direction, point,
         { width: SHEET_WIDTH, height: SHEET_HEIGHT });
@@ -2531,6 +2537,7 @@ export class GeneralPdfController {
       let exactFailure: string | null = null;
       const projection = await projectAssembly({
         instanceIds: view.instanceIds, workPlane: plane,
+          dimensionScope: view.assemblyId.startsWith("piece:") ? "PIECE" : "ASSEMBLY",
         designModel: this.designModel, designScene: this.designScene,
       }).catch((error: unknown) => {
         if (!preview) throw error;
@@ -2716,9 +2723,10 @@ export class GeneralPdfController {
     layout: ViewLayoutRuntime,
     index: number,
   ): void {
-    const automatic = Boolean(view.automaticViewCode || view.automaticSupplement);
-    const padX = automatic ? 90 : 20;
-    const padY = automatic ? 100 : 34;
+    const chain = Boolean(view.automaticDimensions?.some((d) => d.assemblyLane));
+    const automatic = Boolean(chain || view.automaticViewCode || view.automaticSupplement);
+    const padX = chain ? 130 : automatic ? 90 : 20;
+    const padY = chain ? 112 : automatic ? 100 : 34;
     const innerWidth = Math.max(1, layout.width - padX);
     const innerHeight = Math.max(1, layout.height - padY);
     const scale = layout.scaleDenominator === null
@@ -2730,7 +2738,7 @@ export class GeneralPdfController {
     const drawnWidth = view.width * scale;
     const drawnHeight = view.height * scale;
     const originX = layout.x + (automatic ? 20 : 0) + (innerWidth - drawnWidth) / 2;
-    const originY = layout.y + (automatic ? 60 : 20) + (innerHeight - drawnHeight) / 2;
+    const originY = layout.y + (chain ? 68 : automatic ? 60 : 20) + (innerHeight - drawnHeight) / 2;
 
     for (const [segmentIndex, segment] of view.segments.entries()) {
       // An explicitly enlarged View is cropped at its frame: one View's
@@ -3058,16 +3066,17 @@ export class GeneralPdfController {
       const index = sheet?.views.indexOf(view) ?? -1;
       if (!sheet || index < 0) return;
       const layout = this.professional.ensureViewLayout(view.id, view.sectionId, index);
-      const automatic = Boolean(view.automaticViewCode || view.automaticSupplement);
-      const innerWidth = Math.max(1, layout.width - (automatic ? 90 : 20));
-      const innerHeight = Math.max(1, layout.height - (automatic ? 100 : 34));
+      const chain = Boolean(view.automaticDimensions?.some((d) => d.assemblyLane));
+      const automatic = Boolean(chain || view.automaticViewCode || view.automaticSupplement);
+      const innerWidth = Math.max(1, layout.width - (chain ? 130 : automatic ? 90 : 20));
+      const innerHeight = Math.max(1, layout.height - (chain ? 112 : automatic ? 100 : 34));
       const scale = layout.scaleDenominator === null
         ? Math.min(innerWidth / Math.max(view.width, EPSILON),
           innerHeight / Math.max(view.height, EPSILON))
         : this.technicalScale(sheet, layout.scaleDenominator);
       const originX = layout.x + (automatic ? 20 : 0)
         + (innerWidth - view.width * scale) / 2;
-      const originY = layout.y + (automatic ? 60 : 20)
+      const originY = layout.y + (chain ? 68 : automatic ? 60 : 20)
         + (innerHeight - view.height * scale) / 2;
       const snap = snapDimensionAnchorToView(pointer, view.segments, {
         originX, originY, drawnHeight: view.height * scale, scale,
@@ -3235,6 +3244,7 @@ export class GeneralPdfController {
             try {
               const projection = await projectAssembly({
                 instanceIds: source.instanceIds, workPlane: restoreWorkPlane(source.workPlane),
+          dimensionScope: source.assemblyId.startsWith("piece:") ? "PIECE" : "ASSEMBLY",
                 designModel: this.designModel, designScene: this.designScene,
               });
               const geometry = projection ?? this.buildPlanGeometry(
@@ -3272,6 +3282,7 @@ export class GeneralPdfController {
         try {
           const projection = await projectAssembly({
             instanceIds: source.instanceIds, workPlane: plane,
+          dimensionScope: source.assemblyId.startsWith("piece:") ? "PIECE" : "ASSEMBLY",
             designModel: this.designModel, designScene: this.designScene,
           });
           const geometry = projection ?? this.buildPlanGeometry(source.instanceIds, plane);
@@ -3344,6 +3355,7 @@ export class GeneralPdfController {
         const plane = restoreWorkPlane(source.workPlane);
         const projected = await projectAssembly({
           instanceIds: source.instanceIds, workPlane: plane,
+          dimensionScope: source.assemblyId.startsWith("piece:") ? "PIECE" : "ASSEMBLY",
           designModel: this.designModel, designScene: this.designScene,
         });
         const geometry = projected ?? this.buildPlanGeometry(source.instanceIds, plane);
@@ -3392,6 +3404,7 @@ export class GeneralPdfController {
         if (!force && signature === candidate.geometrySignature) continue;
         const geometry = await projectAssembly({
           instanceIds: candidate.instanceIds, workPlane: restoreWorkPlane(candidate.workPlane),
+          dimensionScope: candidate.assemblyId.startsWith("piece:") ? "PIECE" : "ASSEMBLY",
           designModel: this.designModel, designScene: this.designScene,
         });
         if (!geometry) continue;

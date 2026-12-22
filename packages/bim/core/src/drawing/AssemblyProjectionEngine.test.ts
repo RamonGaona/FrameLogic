@@ -41,3 +41,37 @@ describe("assembly workshop dimensions", () => {
       d.a.topologyId.startsWith("v") && d.b.topologyId.startsWith("v"))).toBe(true);
   });
 });
+
+describe("assembly boundary chain", () => {
+  it("uses only the outermost projected vertices of each piece and a single overall per axis", () => {
+    const point = (instanceId: string, id: string, x: number, y: number) =>
+      ({ ...v(id, x, y), instanceId });
+    const points = [
+      point("a", "start", 0, 0), point("a", "inner", 20, 20), point("a", "end", 100, 80),
+      point("b", "start", 100, 0), point("b", "end", 250, 80),
+      point("c", "start", 300, 10), point("c", "end", 400, 90),
+      c("hole", 25, 25, 5),
+    ];
+    const dims = planExactAssemblyDimensions(points);
+    const h = dims.filter(d => d.mode === "HORIZONTAL");
+    expect(h.filter(d => d.assemblyLane === "CHAIN").map(d => [d.a.x, d.b.x]))
+      .toEqual([[0, 100], [100, 250], [250, 300], [300, 400]]);
+    expect(h.filter(d => d.assemblyLane === "OVERALL").map(d => [d.a.x, d.b.x])).toEqual([[0, 400]]);
+    expect(dims.filter(d => d.mode === "VERTICAL" && d.assemblyLane === "OVERALL")).toHaveLength(1);
+    expect(dims.every(d => d.a.kind === "VERTEX" && d.b.kind === "VERTEX")).toBe(true);
+  });
+  it("retains all stations, including the last piece, instead of capping the chain", () => {
+    const points = Array.from({ length: 200 }, (_, i) => [
+      { ...v("a", i * 10, 0), instanceId: String(i) },
+      { ...v("b", (i + 1) * 10, 0), instanceId: String(i) },
+    ]).flat();
+    const dims = planExactAssemblyDimensions(points);
+    expect(dims.filter(d => d.assemblyLane === "CHAIN")).toHaveLength(200);
+    expect(dims.find(d => d.assemblyLane === "OVERALL")?.b.x).toBe(2000);
+  });
+  it("does not duplicate an overall span or plan a zero-span dimension", () => {
+    const dims = planExactAssemblyDimensions([v("a", 0, 0), v("b", 50, 0)], 18, "ASSEMBLY");
+    expect(dims).toHaveLength(1);
+    expect(dims[0]?.assemblyLane).toBe("OVERALL");
+  });
+});

@@ -15,6 +15,13 @@ Este archivo registra los cambios relevantes de cada versión visible de FrameLo
 
 ---
 
+## v0.1.227 — 2026-12-22 (cotas CHAIN y OVERALL en ensamblajes)
+
+- Las Views ortogonales de ensamblajes STEP acotan las estaciones de inicio y fin proyectadas de cada pieza mediante una cadena alineada por eje, con una cota general exterior por eje.
+- Se eliminan las cotas automáticas de diámetros y vértices interiores en estas Views; el detallado de piezas individuales y las anotaciones manuales conservan su lógica.
+- Se reservan márgenes para ambas líneas de cota y se mantienen los avisos por falta de referencias STEP o espacio de impresión.
+- Pruebas de regresión para extremos, estaciones coincidentes, conjuntos numerosos y alineación.
+
 ## v0.1.226 — 2026-12-22 (cotas STEP en la primera View de Paper Space)
 
 - Enviar a PDF abre la proyección preliminar y calcula automáticamente la geometría STEP/HLR y las cotas en la orientación inicial, sin cambiar de vista.

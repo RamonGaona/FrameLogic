@@ -110,3 +110,25 @@ describe("workshop dimension paper placement", () => {
     expect(workshopMillimetres(-1234.56)).toBe("1234.6");
   });
 });
+it("keeps every chain line aligned and the overall dimension exterior", () => {
+  const a = p("a", 0, 0), b = p("b", 1500, 750), c = p("c", 3000, 1500);
+  const instructions: EngineeringDimensionInstruction[] = [];
+  for (const mode of ["HORIZONTAL", "VERTICAL"] as const) {
+    instructions.push(
+      { mode, a, b, assemblyLane: "CHAIN", offsetX: 0, offsetY: 0 },
+      { mode, a: b, b: c, assemblyLane: "CHAIN", offsetX: 0, offsetY: 0 },
+      { mode, a, b: c, assemblyLane: "OVERALL", offsetX: 0, offsetY: 0 },
+    );
+  }
+  const result = layoutWorkshopDimensions(instructions, frame);
+  expect(result.omitted).toBe(0);
+  for (const mode of ["HORIZONTAL", "VERTICAL"] as const) {
+    const placed = instructions.filter(d => d.mode === mode)
+      .map(d => result.placed.find(item => item.key === workshopDimensionKey(d))!);
+    const axis = mode === "HORIZONTAL" ? "y1" : "x1";
+    expect(placed[0]!.lines[2]![axis]).toBe(placed[1]!.lines[2]![axis]);
+    const outer = placed[2]!.lines[2]![axis];
+    const inner = placed[0]!.lines[2]![axis];
+    expect(mode === "HORIZONTAL" ? outer < inner : outer > inner).toBe(true);
+  }
+});
