@@ -15,6 +15,12 @@ Este archivo registra los cambios relevantes de cada versión visible de FrameLo
 
 ---
 
+## v0.1.231 — 2026-12-22 (planificación de ensamblajes cinemáticos)
+
+- Se registra FL-15 en la hoja de ruta: futuro desarrollo de uniones telescópicas y giratorias con límites, estados por instancia, integración con gizmos y persistencia.
+- Se documentan el alcance, dependencias, fases y criterios de aceptación KIN-01 a KIN-08 en `docs/development/KINEMATIC_ASSEMBLIES.md`.
+- Actualización exclusivamente documental; no incorpora funcionalidades cinemáticas ni modifica el comportamiento de FrameLogic.
+
 ## v0.1.230 — 2026-12-22 (guías de texto en cotas automáticas)
 
 - Las guías de etiquetas de cotas CHAIN y OVERALL desplazadas por colisión terminan fuera del recuadro de texto, por el lateral en vertical y por debajo en horizontal.

@@ -38,7 +38,7 @@ Estados de navegador: `Pendiente` = no existe evidencia reproducible; `Observado
 | AC-11 | Interfaz sin menús superpuestos, cambio de vistas y navegación | [Integración de visor](../tests/unifiedThreeModelSpaceIntegration.test.ts) | Pendiente | Pruebas visuales a distintas resoluciones todavía sin evidencia |
 | AC-12 | Chat: crear CIRCLE de radio 10000 mm en (0,0,0), plano XY; probar Undo/Redo y guardar/abrir | [Parser del chat](../apps/web/src/features/bim/localChatCircleCommand.test.ts), [automatización](../packages/bim/core/src/automation/ModelOperations.test.ts) | Pendiente | Ejecutar caso en navegador; CI no sustituye evidencia visual y persistencia de `.flproject` |
 
-**Sin estado de aceptación para funciones futuras:** ERP, cálculo estructural, BIM 4D y gestión multiusuario. Aparecen en el [roadmap](ROADMAP.md) como visión, no como módulos funcionales disponibles.
+**Sin estado de aceptación para funciones futuras:** ERP, cálculo estructural, BIM 4D y gestión multiusuario. Aparecen en el [roadmap](ROADMAP.md) como visión, no como módulos funcionales disponibles. Los ensamblajes cinemáticos (FL-15) tienen sus criterios futuros KIN-01 a KIN-08 en [la especificación de desarrollo](development/KINEMATIC_ASSEMBLIES.md); todavía no se incluyen como funcionalidad implementada ni aceptada.
 
 ## Procedimiento para una prueba interactiva
 
