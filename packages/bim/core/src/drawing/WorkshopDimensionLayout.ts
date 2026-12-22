@@ -64,7 +64,9 @@ export function workshopMillimetres(millimetres: number): string {
 export function workshopDimensionKey(d: EngineeringDimensionInstruction): string {
   const a = `${d.a.instanceId}:${d.a.topologyId}`;
   const b = `${d.b.instanceId}:${d.b.topologyId}`;
-  return `STEP|${d.mode}|${a}|${b}`;
+  // Preserve existing keys unless an independent piece cota shares the overall
+  // references: in that case, keep the overall key and give the chain its own.
+  return `STEP|${d.mode}|${a}|${b}${d.assemblyLane === "CHAIN" && d.assemblySharesOverall ? "|CHAIN" : ""}`;
 }
 
 function labelBox(label: string, x: number, y: number): Box {

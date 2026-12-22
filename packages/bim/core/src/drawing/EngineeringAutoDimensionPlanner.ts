@@ -10,7 +10,10 @@ import type { AutomaticDimensionInstruction, AutomaticDimensionPoint } from "./A
 export type AutodimScope = "ASSEMBLY" | "PIECES";
 export type AutodimArrangement = "BASELINE" | "CHAIN";
 export type AutodimDetail = "ALL" | "OVERALL";
-export type EngineeringDimensionInstruction = AutomaticDimensionInstruction & { readonly quantity?: number; readonly assemblyLane?: "CHAIN" | "OVERALL" };
+export type EngineeringDimensionInstruction = AutomaticDimensionInstruction & { readonly quantity?: number; readonly assemblyLane?: "CHAIN" | "OVERALL";
+  /** Piece and overall dimensions can share the exact same STEP references. */
+  readonly assemblySharesOverall?: boolean;
+};
 export interface EngineeringAutodimOptions {
   readonly scope: AutodimScope;
   readonly arrangement: AutodimArrangement;
@@ -133,7 +136,7 @@ export function planEngineeringAutomaticDimensions(
   return plans;
 }
 
-/** Projected piece boundaries, not holes or interior feature stations. */
+/** One projected span per piece and axis, plus the exterior assembly span. */
 export function planAssemblyChainDimensions(
   features: readonly AutomaticDimensionPoint[],
 ): EngineeringDimensionInstruction[] {
@@ -149,31 +152,32 @@ export function planAssemblyChainDimensions(
     const compare = (a: AutomaticDimensionPoint, b: AutomaticDimensionPoint) =>
       a[axis] - b[axis] || a[axis === "x" ? "y" : "x"] - b[axis === "x" ? "y" : "x"]
       || a.instanceId.localeCompare(b.instanceId) || a.topologyId.localeCompare(b.topologyId);
-    const ends: AutomaticDimensionPoint[] = [];
-    for (const points of pieces.values()) {
+    const ranges = [...pieces.values()].map(points => {
       const sorted = [...points].sort(compare);
-      ends.push(sorted[0]!, sorted.at(-1)!);
-    }
+      return { a: sorted[0]!, b: sorted.at(-1)! };
+    }).sort((left, right) => compare(left.a, right.a) || compare(left.b, right.b));
+    const ends = ranges.flatMap(({ a, b }) => [a, b]);
     if (!ends.length) continue;
     ends.sort(compare);
     const first = ends[0]!, last = ends.at(-1)!;
     const tolerance = Math.max(1e-6, (last[axis] - first[axis]) * 1e-9);
     if (last[axis] - first[axis] <= tolerance) continue;
-    const stations: AutomaticDimensionPoint[] = [first];
-    for (const point of ends.slice(1)) {
-      if (point[axis] - stations.at(-1)![axis] > tolerance) stations.push(point);
-    }
-    stations[stations.length - 1] = last;
     const add = (a: AutomaticDimensionPoint, b: AutomaticDimensionPoint,
       assemblyLane: "CHAIN" | "OVERALL") => {
+      const sharesOverall = assemblyLane === "CHAIN" && a === first && b === last;
       result.push({ mode: axis === "x" ? "HORIZONTAL" : "VERTICAL", a, b, assemblyLane,
+        ...(sharesOverall ? { assemblySharesOverall: true } : {}),
         offsetX: axis === "y" ? (assemblyLane === "OVERALL" ? 86 : 46) : 0,
         offsetY: axis === "x" ? (assemblyLane === "OVERALL" ? -60 : -42) : 0 });
     };
-    // A single interval needs only the overall annotation.
     add(first, last, "OVERALL");
-    if (stations.length > 2) {
-      for (let i = 1; i < stations.length; i++) add(stations[i - 1]!, stations[i]!, "CHAIN");
+    // Do not split at other pieces' boundaries or measure gaps between pieces.
+    // Keep both actual piece endpoints even when a piece spans the entire view.
+    // A one-piece assembly needs only its overall dimension.
+    if (pieces.size > 1) {
+      for (const { a, b } of ranges) {
+        if (b[axis] - a[axis] > tolerance) add(a, b, "CHAIN");
+      }
     }
   }
   return result;
