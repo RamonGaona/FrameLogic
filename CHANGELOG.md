@@ -15,6 +15,12 @@ Este archivo registra los cambios relevantes de cada versión visible de FrameLo
 
 ---
 
+## v0.1.230 — 2026-12-22 (guías de texto en cotas automáticas)
+
+- Las guías de etiquetas de cotas CHAIN y OVERALL desplazadas por colisión terminan fuera del recuadro de texto, por el lateral en vertical y por debajo en horizontal.
+- El posicionador verifica que la guía no atraviese otras etiquetas y evita colocar nuevas etiquetas encima de guías automáticas. Se mantienen las líneas de medida alineadas, referencias y edición manual.
+- Regresiones de alturas 290/500 mm solapadas y cotas horizontales cortas con textos desplazados.
+
 ## v0.1.229 — 2026-12-22 (cotas por pieza en ensamblajes)
 
 - Las cotas CHAIN por eje miden cada pieza entre sus propios extremos STEP proyectados. Los solapamientos, huecos entre piezas y extremos de otras piezas no subdividen esas cotas.

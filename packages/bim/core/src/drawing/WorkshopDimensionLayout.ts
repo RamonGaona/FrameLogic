@@ -76,6 +76,24 @@ function labelBox(label: string, x: number, y: number): Box {
 function collides(a: Box, b: Box): boolean {
   return a.x1 < b.x2 && a.x2 > b.x1 && a.y1 < b.y2 && a.y2 > b.y1;
 }
+/** Segment/label clearance interior intersection; tangential contact is allowed. */
+function hitsLabel(line: WorkshopLine, box: Box): boolean {
+  let from = 0, to = 1;
+  for (const [start, delta, min, max] of [
+    [line.x1, line.x2 - line.x1, box.x1 + EPS, box.x2 - EPS],
+    [line.y1, line.y2 - line.y1, box.y1 + EPS, box.y2 - EPS],
+  ] as const) {
+    if (Math.abs(delta) <= EPS) {
+      if (start < min || start > max) return false;
+      continue;
+    }
+    const a = (min - start) / delta, b = (max - start) / delta;
+    from = Math.max(from, Math.min(a, b));
+    to = Math.min(to, Math.max(a, b));
+    if (from > to) return false;
+  }
+  return true;
+}
 function within(frame: WorkshopDimensionFrame, box: Box): boolean {
   return box.x1 >= frame.x + 3 && box.x2 <= frame.x + frame.width - 3
     && box.y1 >= frame.y + 20 && box.y2 <= frame.y + frame.height - 17;
@@ -115,6 +133,7 @@ export function layoutWorkshopDimensions(
     return { placed: [], omitted: instructions.length };
   }
   const occupied: Box[] = [];
+  const automaticGuides: WorkshopLine[] = [];
   const placed: WorkshopPlacedDimension[] = [];
   let omitted = 0;
   const pending = new Set<string>();
@@ -142,10 +161,13 @@ export function layoutWorkshopDimensions(
     const lineDx = Number.isFinite(overrides[key]?.lineDx) ? overrides[key]!.lineDx! : 0;
     const lineDy = Number.isFinite(overrides[key]?.lineDy) ? overrides[key]!.lineDy! : 0;
     let found: WorkshopPlacedDimension | null = null;
-    const proposed = (x: number, y: number, lines: WorkshopLine[]): boolean => {
+    const proposed = (x: number, y: number, lines: WorkshopLine[], guide?: WorkshopLine): boolean => {
       if (!Number.isFinite(x + moveX) || !Number.isFinite(y + moveY)) return false;
       const box = labelBox(label, x + moveX, y + moveY);
-      if (!within(frame, box) || occupied.some((other) => collides(box, other))) return false;
+      if (!within(frame, box) || occupied.some((other) => collides(box, other))
+        || (moveX === 0 && moveY === 0 && automaticGuides.some((line) => hitsLabel(line, box)))) return false;
+      if (guide && (hitsLabel(guide, box) || occupied.some((other) => hitsLabel(guide, other)))) return false;
+      if (guide) { lines.push(guide); automaticGuides.push(guide); }
       if (Math.abs(moveX) > 0.5 || Math.abs(moveY) > 0.5)
         lines.push(segment(x, y, x + moveX, y + moveY));
       found = { key, mode: d.mode, label,
@@ -166,9 +188,20 @@ export function layoutWorkshopDimensions(
       const limit = Math.ceil((axis === "x" ? frame.width : frame.height) / stride);
       for (let i = 1; i <= limit && !found; i++) {
         for (const sign of [1, -1]) {
-          const nx = x + (axis === "x" ? sign * i * stride : 0);
+          let nx = x + (axis === "x" ? sign * i * stride : 0);
           const ny = y + (axis === "y" ? sign * i * stride : 0);
-          if (proposed(nx, ny, [...lines, segment(leaderX, leaderY, nx, ny + 3)])) break;
+          // End before the clearance box, never at the center of the text.
+          // Vertical labels stay to the right of the common dimension line;
+          // horizontal labels are approached from below their baseline.
+          if (axis === "y") {
+            const left = labelBox(label, nx, ny).x1;
+            nx += Math.max(0, leaderX + 3 - left);
+          }
+          const box = labelBox(label, nx, ny);
+          const guide = axis === "y"
+            ? segment(leaderX, leaderY, box.x1 - 1, ny - 3)
+            : segment(leaderX, leaderY, nx, box.y2 + 1);
+          if (proposed(nx, ny, [...lines], guide)) break;
         }
       }
     };

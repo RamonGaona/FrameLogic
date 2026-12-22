@@ -166,6 +166,9 @@ describe("short assembly chain intervals", () => {
     expect(second.label).toBe("100");
     expect(Math.abs(first.labelY - second.labelY)).toBeGreaterThanOrEqual(13);
     expect(second.lines).toHaveLength(4);
+    const guide = second.lines[3]!;
+    const labelLeft = second.labelX - (second.label.length * 8 * 0.59 + 6) / 2 - 3;
+    expect(guide.x2).toBeLessThan(labelLeft);
     const hidden = layoutWorkshopDimensions(chain, { ...frame, scale: 0.05, drawnHeight: 10 }, {
       [workshopDimensionKey(chain[1]!)]: { hidden: true },
     });
@@ -213,4 +216,40 @@ it("renders both overlapping pieces and the exterior on each axis, including sha
   });
   expect(hidden.placed.some(d => d.key === workshopDimensionKey(general))).toBe(true);
   expect(hidden.placed.some(d => d.key === workshopDimensionKey(same))).toBe(false);
+});
+
+it("keeps the automatic guide of the overlapping 290/500 vertical cotas outside the text", () => {
+  const features = [
+    p("a", 0, 105), p("b", 5400, 395),
+    { ...p("a", 5290, 0), instanceId: "i2" },
+    { ...p("b", 5425, 500), instanceId: "i2" },
+  ];
+  const paper = { ...frame, scale: 0.05, drawnWidth: 271.25, drawnHeight: 25 };
+  const dims = planAssemblyChainDimensions(features).filter(d => d.mode === "VERTICAL");
+  const result = layoutWorkshopDimensions(dims, paper);
+  expect(result.omitted).toBe(0);
+  const dim290 = result.placed.find(d => d.label === "290")!;
+  const inner500 = result.placed.find(d => d.key === workshopDimensionKey(dims.find(d => d.assemblySharesOverall)!))!;
+  expect(dim290.lines[2]!.x1).toBe(inner500.lines[2]!.x1);
+  expect(dim290.lines).toHaveLength(4);
+  const guide = dim290.lines[3]!;
+  // Three-digit labels have the same clearance width: guide stays left
+  // of both labels throughout its length, including the destination.
+  for (const d of [dim290, inner500]) {
+    const left = d.labelX - (d.label.length * 8 * 0.59 + 6) / 2 - 3;
+    expect(Math.max(guide.x1, guide.x2)).toBeLessThan(left);
+  }
+});
+it("approaches a displaced horizontal label below its clearance box", () => {
+  const a = p("a", 0, 0), b = p("b", 100, 0), c = p("c", 200, 0);
+  const chain: EngineeringDimensionInstruction[] = [
+    { mode: "HORIZONTAL", a, b, assemblyLane: "CHAIN", offsetX: 0, offsetY: 0 },
+    { mode: "HORIZONTAL", a: b, b: c, assemblyLane: "CHAIN", offsetX: 0, offsetY: 0 },
+  ];
+  const paper = { ...frame, originX: 200, scale: 0.05, drawnWidth: 10 };
+  const result = layoutWorkshopDimensions(chain, paper);
+  expect(result.omitted).toBe(0);
+  const moved = result.placed.find(d => d.lines.length === 4)!;
+  expect(moved.lines[3]!.y2).toBeGreaterThan(moved.labelY + 3);
+  expect(moved.lines[2]!.y1).toBe(result.placed[0]!.lines[2]!.y1);
 });
