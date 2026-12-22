@@ -115,7 +115,9 @@ export function layoutWorkshopDimensions(
   const placed: WorkshopPlacedDimension[] = [];
   let omitted = 0;
   const pending = new Set<string>();
-  for (const d of instructions) {
+  // Give exterior dimensions priority; chain intervals must share one lane.
+  const ordered = [...instructions].sort((a, b) => Number(b.assemblyLane === "OVERALL") - Number(a.assemblyLane === "OVERALL"));
+  for (const d of ordered) {
     const key = workshopDimensionKey(d);
     if (pending.has(key)) { omitted++; continue; }
     pending.add(key);
@@ -150,10 +152,12 @@ export function layoutWorkshopDimensions(
       occupied.push(box);
       return true;
     };
+    const startLane = d.assemblyLane === "OVERALL" ? 1 : 0;
+    const endLane = d.assemblyLane ? startLane + 1 : 5;
     if (d.mode === "HORIZONTAL") {
       if (Math.abs(ax - bx) >= 20 && Math.abs(a.x - b.x) > EPS) {
-        for (let lane = 0; lane < 5 && !found; lane++) {
-          const y = frame.originY - 15 - lane * LINE_HEIGHT + lineDy;
+        for (let lane = startLane; lane < endLane && !found; lane++) {
+          const y = frame.originY - 15 - lane * (d.assemblyLane ? 18 : LINE_HEIGHT) + lineDy;
           if (y < frame.y + 31) break;
           proposed((ax + bx) / 2, y - 3,
             [segment(ax, ay, ax, y), segment(bx, by, bx, y), segment(ax, y, bx, y)]);
@@ -161,8 +165,8 @@ export function layoutWorkshopDimensions(
       }
     } else if (d.mode === "VERTICAL") {
       if (Math.abs(ay - by) >= 20 && Math.abs(a.y - b.y) > EPS) {
-        for (let lane = 0; lane < 5 && !found; lane++) {
-          const x = frame.originX + frame.drawnWidth + 12 + lane * 13 + lineDx;
+        for (let lane = startLane; lane < endLane && !found; lane++) {
+          const x = frame.originX + frame.drawnWidth + 12 + lane * (d.assemblyLane ? 40 : 13) + lineDx;
           if (x > frame.x + frame.width - 23) break;
           // Text is centered above the leader's midpoint on the right.
           proposed(x + 18, (ay + by) / 2,

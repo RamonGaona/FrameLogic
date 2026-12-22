@@ -10,7 +10,7 @@ import type { AutomaticDimensionInstruction, AutomaticDimensionPoint } from "./A
 export type AutodimScope = "ASSEMBLY" | "PIECES";
 export type AutodimArrangement = "BASELINE" | "CHAIN";
 export type AutodimDetail = "ALL" | "OVERALL";
-export type EngineeringDimensionInstruction = AutomaticDimensionInstruction & { readonly quantity?: number };
+export type EngineeringDimensionInstruction = AutomaticDimensionInstruction & { readonly quantity?: number; readonly assemblyLane?: "CHAIN" | "OVERALL" };
 export interface EngineeringAutodimOptions {
   readonly scope: AutodimScope;
   readonly arrangement: AutodimArrangement;
@@ -131,4 +131,50 @@ export function planEngineeringAutomaticDimensions(
     plans.push(...planGroup(group, options, index).slice(0, 180 - plans.length));
   }
   return plans;
+}
+
+/** Projected piece boundaries, not holes or interior feature stations. */
+export function planAssemblyChainDimensions(
+  features: readonly AutomaticDimensionPoint[],
+): EngineeringDimensionInstruction[] {
+  const pieces = new Map<string, AutomaticDimensionPoint[]>();
+  for (const point of features) {
+    if (point.kind !== "VERTEX" || !finite(point)) continue;
+    const group = pieces.get(point.instanceId) ?? [];
+    group.push(point);
+    pieces.set(point.instanceId, group);
+  }
+  const result: EngineeringDimensionInstruction[] = [];
+  for (const axis of ["x", "y"] as const) {
+    const compare = (a: AutomaticDimensionPoint, b: AutomaticDimensionPoint) =>
+      a[axis] - b[axis] || a[axis === "x" ? "y" : "x"] - b[axis === "x" ? "y" : "x"]
+      || a.instanceId.localeCompare(b.instanceId) || a.topologyId.localeCompare(b.topologyId);
+    const ends: AutomaticDimensionPoint[] = [];
+    for (const points of pieces.values()) {
+      const sorted = [...points].sort(compare);
+      ends.push(sorted[0]!, sorted.at(-1)!);
+    }
+    if (!ends.length) continue;
+    ends.sort(compare);
+    const first = ends[0]!, last = ends.at(-1)!;
+    const tolerance = Math.max(1e-6, (last[axis] - first[axis]) * 1e-9);
+    if (last[axis] - first[axis] <= tolerance) continue;
+    const stations: AutomaticDimensionPoint[] = [first];
+    for (const point of ends.slice(1)) {
+      if (point[axis] - stations.at(-1)![axis] > tolerance) stations.push(point);
+    }
+    stations[stations.length - 1] = last;
+    const add = (a: AutomaticDimensionPoint, b: AutomaticDimensionPoint,
+      assemblyLane: "CHAIN" | "OVERALL") => {
+      result.push({ mode: axis === "x" ? "HORIZONTAL" : "VERTICAL", a, b, assemblyLane,
+        offsetX: axis === "y" ? (assemblyLane === "OVERALL" ? 86 : 46) : 0,
+        offsetY: axis === "x" ? (assemblyLane === "OVERALL" ? -60 : -42) : 0 });
+    };
+    // A single interval needs only the overall annotation.
+    add(first, last, "OVERALL");
+    if (stations.length > 2) {
+      for (let i = 1; i < stations.length; i++) add(stations[i - 1]!, stations[i]!, "CHAIN");
+    }
+  }
+  return result;
 }

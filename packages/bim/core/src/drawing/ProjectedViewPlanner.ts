@@ -110,14 +110,15 @@ export function projectedViewportSize(
   sourceGeometry: { readonly width: number; readonly height: number },
   targetGeometry: { readonly width: number; readonly height: number },
   parentScale: number,
+  assemblyDimensions = false,
 ): { width: number; height: number } | null {
   if (!(parentScale > 0) || !Number.isFinite(parentScale)
     || !(targetGeometry.width > 0) || !(targetGeometry.height > 0)
     || !(sourceGeometry.width > 0) || !(sourceGeometry.height > 0)
     || !(sourceViewport.width > 0) || !(sourceViewport.height > 0)) return null;
   return {
-    width: Math.max(100, targetGeometry.width * parentScale + 20),
-    height: Math.max(95, targetGeometry.height * parentScale + 34),
+    width: Math.max(100, targetGeometry.width * parentScale + (assemblyDimensions ? 130 : 20)),
+    height: Math.max(95, targetGeometry.height * parentScale + (assemblyDimensions ? 112 : 34)),
   };
 }
 
