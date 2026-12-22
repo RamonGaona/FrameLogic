@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { EngineeringDimensionInstruction } from "./EngineeringAutoDimensionPlanner";
+import { planAssemblyChainDimensions, type EngineeringDimensionInstruction } from "./EngineeringAutoDimensionPlanner";
 import type { AutomaticDimensionPoint } from "./AutoDrawingPlanner";
 import {
   layoutWorkshopDimensions, workshopDimensionKey, workshopMillimetres,
@@ -131,4 +131,50 @@ it("keeps every chain line aligned and the overall dimension exterior", () => {
     const inner = placed[0]!.lines[2]![axis];
     expect(mode === "HORIZONTAL" ? outer < inner : outer > inner).toBe(true);
   }
+});
+
+describe("short assembly chain intervals", () => {
+  it("renders both piece lengths (5290 and 135) plus 5425 overall at reduced paper scale", () => {
+    const features = [
+      p("start", 0, 0), p("end", 5290, 290),
+      { ...p("start", 5290, 0), instanceId: "i2" },
+      { ...p("end", 5425, 500), instanceId: "i2" },
+    ];
+    const paper = { ...frame, scale: 0.05, drawnWidth: 271.25, drawnHeight: 25 };
+    const dims = planAssemblyChainDimensions(features).filter(d => d.mode === "HORIZONTAL");
+    const result = layoutWorkshopDimensions(dims, paper);
+    expect(result.omitted).toBe(0);
+    expect(result.placed.map(d => d.label)).toEqual(["5425", "5290", "135"]);
+    const [overall, first, second] = result.placed;
+    expect(first!.lines[2]!.y1).toBe(second!.lines[2]!.y1);
+    expect(overall!.lines[2]!.y1).toBeLessThan(first!.lines[2]!.y1);
+    expect(Math.abs(second!.lines[2]!.x2 - second!.lines[2]!.x1)).toBeCloseTo(6.75);
+  });
+  it("retains a short vertical chain and moves colliding text, not its line", () => {
+    const a = p("start", 0, 0), b = p("join", 0, 100), c = p("end", 0, 200);
+    const chain: EngineeringDimensionInstruction[] = [
+      { mode: "VERTICAL", a, b, assemblyLane: "CHAIN", offsetX: 0, offsetY: 0 },
+      { mode: "VERTICAL", a: b, b: c, assemblyLane: "CHAIN", offsetX: 0, offsetY: 0 },
+      { mode: "VERTICAL", a, b: c, assemblyLane: "OVERALL", offsetX: 0, offsetY: 0 },
+    ];
+    const result = layoutWorkshopDimensions(chain, { ...frame, scale: 0.05, drawnHeight: 10 });
+    expect(result.omitted).toBe(0);
+    const first = result.placed.find(d => d.key === workshopDimensionKey(chain[0]!))!;
+    const second = result.placed.find(d => d.key === workshopDimensionKey(chain[1]!))!;
+    expect(first.lines[2]!.x1).toBe(second.lines[2]!.x1);
+    expect(first.label).toBe("100");
+    expect(second.label).toBe("100");
+    expect(Math.abs(first.labelY - second.labelY)).toBeGreaterThanOrEqual(13);
+    expect(second.lines).toHaveLength(4);
+    const hidden = layoutWorkshopDimensions(chain, { ...frame, scale: 0.05, drawnHeight: 10 }, {
+      [workshopDimensionKey(chain[1]!)]: { hidden: true },
+    });
+    expect(hidden.placed.map(d => d.key)).not.toContain(workshopDimensionKey(chain[1]!));
+  });
+  it("keeps legacy short piece dimensions subject to their original threshold", () => {
+    const short: EngineeringDimensionInstruction = {
+      mode: "HORIZONTAL", a: p("start", 0, 0), b: p("end", 135, 0), offsetX: 0, offsetY: 0,
+    };
+    expect(layoutWorkshopDimensions([short], frame).omitted).toBe(1);
+  });
 });

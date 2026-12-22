@@ -15,6 +15,12 @@ Este archivo registra los cambios relevantes de cada versión visible de FrameLo
 
 ---
 
+## v0.1.228 — 2026-12-22 (cotas cortas de ensamblajes)
+
+- Las cotas CHAIN y OVERALL ya no se descartan por medir menos de 20 unidades en papel: conservan su valor y su línea alineada, incluso para piezas cortas.
+- Si un texto automático colisiona, se intenta desplazarlo a lo largo de la línea con una guía, sin cambiar sus referencias. Se conserva el aviso cuando no hay espacio legible.
+- Regresiones del caso 5290 + 135 = 5425 mm, cadenas verticales cortas y conservación del umbral anterior para cotas de piezas.
+
 ## v0.1.227 — 2026-12-22 (cotas CHAIN y OVERALL en ensamblajes)
 
 - Las Views ortogonales de ensamblajes STEP acotan las estaciones de inicio y fin proyectadas de cada pieza mediante una cadena alineada por eje, con una cota general exterior por eje.
