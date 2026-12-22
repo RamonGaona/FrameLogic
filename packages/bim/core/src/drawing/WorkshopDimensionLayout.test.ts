@@ -178,3 +178,39 @@ describe("short assembly chain intervals", () => {
     expect(layoutWorkshopDimensions([short], frame).omitted).toBe(1);
   });
 });
+
+it("renders both overlapping pieces and the exterior on each axis, including shared references", () => {
+  const features = [
+    p("a", 0, 105), p("b", 5400, 395),
+    { ...p("a", 5290, 0), instanceId: "i2" },
+    { ...p("b", 5425, 500), instanceId: "i2" },
+  ];
+  const dims = planAssemblyChainDimensions(features);
+  const paper = { ...frame, scale: 0.05, drawnWidth: 271.25, drawnHeight: 25 };
+  const result = layoutWorkshopDimensions(dims, paper);
+  expect(result.omitted).toBe(0);
+  expect(result.placed.filter(d => d.mode === "HORIZONTAL").map(d => d.label)).toEqual(["5425", "5400", "135"]);
+  expect(result.placed.filter(d => d.mode === "VERTICAL").map(d => d.label)).toEqual(["500", "500", "290"]);
+  expect(new Set(result.placed.map(d => d.key)).size).toBe(6);
+  for (const mode of ["HORIZONTAL", "VERTICAL"] as const) {
+    const chain = dims.filter(d => d.mode === mode && d.assemblyLane === "CHAIN");
+    const overall = dims.find(d => d.mode === mode && d.assemblyLane === "OVERALL")!;
+    const lines = chain.map(d => result.placed.find(item => item.key === workshopDimensionKey(d))!.lines[2]!);
+    const outer = result.placed.find(item => item.key === workshopDimensionKey(overall))!.lines[2]!;
+    if (mode === "HORIZONTAL") {
+      expect(lines[0]!.y1).toBe(lines[1]!.y1);
+      expect(outer.y1).toBeLessThan(lines[0]!.y1);
+    } else {
+      expect(lines[0]!.x1).toBe(lines[1]!.x1);
+      expect(outer.x1).toBeGreaterThan(lines[0]!.x1);
+    }
+  }
+  const same = dims.find(d => d.assemblySharesOverall)!;
+  const general = dims.find(d => d.mode === same.mode && d.assemblyLane === "OVERALL")!;
+  expect(workshopDimensionKey(same)).not.toBe(workshopDimensionKey(general));
+  const hidden = layoutWorkshopDimensions(dims, paper, {
+    [workshopDimensionKey(same)]: { hidden: true },
+  });
+  expect(hidden.placed.some(d => d.key === workshopDimensionKey(general))).toBe(true);
+  expect(hidden.placed.some(d => d.key === workshopDimensionKey(same))).toBe(false);
+});

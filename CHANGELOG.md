@@ -15,6 +15,12 @@ Este archivo registra los cambios relevantes de cada versión visible de FrameLo
 
 ---
 
+## v0.1.229 — 2026-12-22 (cotas por pieza en ensamblajes)
+
+- Las cotas CHAIN por eje miden cada pieza entre sus propios extremos STEP proyectados. Los solapamientos, huecos entre piezas y extremos de otras piezas no subdividen esas cotas.
+- Se conserva una cota OVERALL exterior por eje, incluso cuando coincide con la longitud de una pieza. Las referencias compartidas tienen identificadores de anotación independientes.
+- Regresiones de dos piezas solapadas (5400 y 135 mm; conjunto 5425 mm), alturas 290 y 500 mm y piezas separadas. Se mantienen la alineación, cotas cortas y edición manual.
+
 ## v0.1.228 — 2026-12-22 (cotas cortas de ensamblajes)
 
 - Las cotas CHAIN y OVERALL ya no se descartan por medir menos de 20 unidades en papel: conservan su valor y su línea alineada, incluso para piezas cortas.
