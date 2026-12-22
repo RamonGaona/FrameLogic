@@ -31,6 +31,7 @@ FrameLogic se desarrolla como modelador CAD 3D web de piezas y ensamblajes, con 
 | FL-12 | Evaluar un módulo de **cálculo estructural** conectado a ejes, materiales y cargas verificables | P3 | Ingeniería estructural | Por definir | Visión; no disponible como módulo productivo | Modelo estructural, validación normativa, diseño de adaptador |
 | FL-13 | Evaluar integración **ERP** para materiales, cantidades, compras y trazabilidad | P3 | Integraciones empresariales | Por definir | Visión; integración no anunciada como implementada | Datos de piezas, BOM, permisos e interfaces externas |
 | FL-14 | Evaluar **BIM 4D**: relación entre componentes, actividades, secuencias y calendario de obra | P3 | Planificación / BIM | Por definir | Visión; no implementado | IDs persistentes, información de proyecto y FL-09 |
+| FL-15 | Diseñar e implementar **ensamblajes cinemáticos** con uniones deslizantes y giratorias, límites e instancias regulables; persistencia, gizmos, Undo/Redo, interferencias y Paper Space | P2 | CAD / dominio / QA | Por definir | Pendiente (diseño preliminar documentado) | [Especificación futura](development/KINEMATIC_ASSEMBLIES.md), FL-02, FL-03, FL-04 |
 
 ## Hitos orientativos (sin fechas comprometidas)
 
@@ -42,6 +43,7 @@ FrameLogic se desarrolla como modelador CAD 3D web de piezas y ensamblajes, con 
 | H4 — Personalización empresarial | FL-08 | Configuración reproducible de catálogos y reglas sin bifurcar el núcleo de la aplicación |
 | H5 — Plataforma conectada | FL-09, FL-10, FL-11 | Diseño revisado y aceptación por módulo; cada integración se libera por separado |
 | H6 — Integraciones futuras | FL-12, FL-13, FL-14 | Viabilidad documentada, prototipos comprobables y requisitos de seguridad y precisión definidos |
+| H7 — Ensamblajes cinemáticos | FL-15 | Deslizamiento y giro restringidos, pruebas de límites, movimiento de subensambles y conservación del estado por instancia, con aceptación en navegador |
 
 ## Actividad reciente verificable
 
